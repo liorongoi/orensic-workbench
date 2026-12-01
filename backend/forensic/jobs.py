@@ -126,10 +126,6 @@ KINDS: dict[str, Kind] = {
     "video.contact_sheet": Kind(
         "Contact sheet", _evidence,
         lambda wb, p, a: wb.videoops.contact_sheet(p["evidence_id"], a, frames=p.get("frames"), count=int(p.get("count", 12)))),
-    "intel.detect": Kind(
-        "Detect and track", _evidence,
-        lambda wb, p, a: wb.intel.run(p["evidence_id"], a, **{k: v for k, v in p.items() if k != "evidence_id"}),
-        lambda wb, p: True),
     "redaction.render": Kind(
         "Render redaction", lambda wb, p: _doc(wb, p),
         lambda wb, p, a: wb.redaction.render(p["doc_id"], a, p.get("codec", "h264")), lambda wb, p: True),

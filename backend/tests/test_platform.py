@@ -1,12 +1,11 @@
 """Tests for the platform modules: case management, custody and export, video operations, extra
-filters, multi-camera sync, detection/tracking/plates and redaction."""
+filters, multi-camera sync and redaction."""
 
 import io
 import json
 import os
 import subprocess
 import zipfile
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -15,13 +14,10 @@ from PIL import Image
 
 from forensic import compute
 from forensic.audit import Actor
-from forensic.intel import lpr
-from forensic.intel.tracker import Tracker, iou
 from forensic.redaction import _detail, interpolate, obscure
 
 from .conftest import EXAMINER, ingest
 
-MEDIA = Path(os.environ.get("FORENSIC_TEST_MEDIA", "/tmp/claude-0/dl"))
 
 
 @pytest.fixture(scope="session")
@@ -37,19 +33,6 @@ def av_path(tmp_path_factory):
          "-c:v", "ffv1", "-c:a", "pcm_s16le", str(p)],
         check=True,
     )
-    return p
-
-
-@pytest.fixture(scope="session")
-def plate_path(tmp_path_factory):
-    """A synthetic car-like scene with a plate reading 1234567 (known ground truth)."""
-    img = np.full((360, 640, 3), 90, np.uint8)
-    cv2.rectangle(img, (120, 120), (520, 330), (40, 40, 160), -1)
-    cv2.rectangle(img, (240, 250), (400, 295), (20, 200, 240), -1)
-    cv2.rectangle(img, (240, 250), (400, 295), (0, 0, 0), 2)
-    cv2.putText(img, "1234567", (252, 285), cv2.FONT_HERSHEY_SIMPLEX, 1.05, (0, 0, 0), 3, cv2.LINE_AA)
-    p = tmp_path_factory.mktemp("media") / "plate.png"
-    cv2.imwrite(str(p), img)
     return p
 
 
@@ -295,73 +278,6 @@ def test_sync_methods(wb, case, av_path, video_path):
     assert len(grid["png"]) == 64 and len(grid["frames"]) == 2
 
 
-# Detection, tracking and plates ----------------------------------------------------------------------
-
-
-def test_tracker_follows_and_separates():
-    t = Tracker(min_hits=2)
-    for f in range(10):
-        t.update(f, f / 25, [{"cls": "car", "score": 0.9, "box": [10 + 5 * f, 10, 40, 30]},
-                             {"cls": "person", "score": 0.8, "box": [200, 100 - 3 * f, 20, 50]}])
-    tracks = t.close()
-    assert len(tracks) == 2
-    assert all(len(tr.history) == 10 for tr in tracks)
-    assert iou([0, 0, 10, 10], [5, 0, 10, 10]) == pytest.approx(1 / 3)
-
-
-def test_plate_formats_and_alternatives():
-    assert lpr.matching_format("1234567", "IL")
-    assert lpr.matching_format("12345678", "IL")
-    assert not lpr.matching_format("12A4567", "IL")
-    alts = lpr.format_alternatives("12B4567", "IL")
-    assert "1284567" in alts
-
-
-def test_plate_reading_known_truth_and_review(wb, case, plate_path):
-    if not lpr.TesseractOcr().available():
-        pytest.skip("tesseract not installed")
-    ev = ingest(wb, case, plate_path)
-    bgr = cv2.imread(str(plate_path))
-    cands = lpr.localise(bgr)
-    assert cands, "plate not found"
-    p = wb.intel.add_plate(ev["id"], 0, [[240, 250], [400, 250], [400, 295], [240, 295]], EXAMINER, country="IL")
-    assert p["status"] == "unreviewed"  # never auto-confirmed
-    assert p["best_text"] == "1234567", p["candidates"]
-    with pytest.raises(ValueError):
-        wb.intel.review_plate(p["id"], "correct", EXAMINER, text="")
-    r = wb.intel.review_plate(p["id"], "correct", EXAMINER, text="1234561", note="last digit read as 7 by OCR")
-    assert r["status"] == "corrected" and r["reviewed_text"] == "1234561" and r["best_text"] == "1234567"
-    hits = wb.intel.search(EXAMINER, case_ids=[case["id"]], plate="123*")
-    assert hits["results"]
-    assert wb.intel.review_queue(case["id"]) == []
-
-
-@pytest.mark.skipif(not (MEDIA / "street.png").exists(), reason="street.png sample not available")
-def test_detector_and_tracking_on_real_image(wb, case, tmp_path):
-    src = cv2.imread(str(MEDIA / "street.png"))
-    h, w = src.shape[:2]
-    # A short pan across the photo gives a video with real objects that move.
-    vid = tmp_path / "pan.mp4"
-    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s",
-                             f"{w - 40}x{h - 20}", "-r", "10", "-i", "-", "-c:v", "ffv1", str(vid.with_suffix(".mkv"))],
-                            stdin=subprocess.PIPE)
-    for f in range(8):
-        proc.stdin.write(np.ascontiguousarray(src[10:h - 10, 5 * f:5 * f + w - 40]).tobytes())
-    proc.stdin.close()
-    assert proc.wait() == 0
-    ev = ingest(wb, case, vid.with_suffix(".mkv"))
-    run = wb.intel.run(ev["id"], EXAMINER, frame_step=1, model="detect.yolox_tiny")
-    assert run["params"]["profile"] == compute.hardware_profile()["name"]
-    dets = wb.intel.detections(run["id"], 0)
-    assert any(d["cls"] == "car" and d["score"] > 0.6 for d in dets)
-    tracks = wb.intel.tracks(case["id"], run_id=run["id"])
-    assert any(t["cls"] == "car" and len(t["boxes"]) >= 6 for t in tracks)
-    png = wb.intel.overlay(ev["id"], 0)
-    assert png[:4] == b"\x89PNG"
-    data, mime = wb.intel.export_tracks(case["id"], EXAMINER, "csv")
-    assert data.startswith(b"track") and mime == "text/csv"
-
-
 # Redaction ---------------------------------------------------------------------------------------------
 
 
@@ -416,21 +332,9 @@ def test_annotation_exhibit(wb, case, jpeg_path):
 def test_hardware_profile_override(monkeypatch):
     monkeypatch.setenv("FORENSIC_PROFILE", "light")
     p = compute.hardware_profile()
-    assert p["name"] == "light" and p["detector"] == "detect.yolox_nano" and p["overridden"]
+    assert p["name"] == "light" and p["batch_workers"] == 1 and p["overridden"]
     monkeypatch.setenv("FORENSIC_PROFILE", "bogus")
     assert compute.hardware_profile()["name"] in compute.PROFILES
-
-
-@pytest.mark.skipif(not (MEDIA / "synth_plate_car.jpg").exists(), reason="synthetic plate car sample not available")
-def test_plate_read_on_still_image_is_not_skipped(wb, case):
-    """A still image has no tracks; its vehicles must still be searched for plates."""
-    if not lpr.TesseractOcr().available():
-        pytest.skip("tesseract not installed")
-    ev = ingest(wb, case, MEDIA / "synth_plate_car.jpg")
-    run = wb.intel.run(ev["id"], EXAMINER, plates=True, country="IL")
-    assert run["stats"]["tracks"] == 0 and run["stats"]["plates"] >= 1
-    p = wb.intel.review_queue(case["id"])[0]
-    assert p["best_text"] == "1234567" and p["status"] == "unreviewed"
 
 
 def test_export_package_with_report(wb, case, jpeg_path):
@@ -470,14 +374,6 @@ def test_redaction_keeps_every_frame_when_audio_is_shorter(wb, case, tmp_path):
     v = out["conversion"]["verification"]
     assert v["frames_in"] == v["frames_out"] == n, v
     assert v["ok"], v
-
-
-def test_plate_zone_follows_the_lower_middle_of_a_vehicle_box():
-    from forensic.redaction import plate_zone
-
-    x, y, w, h = plate_zone([100, 50, 200, 100])
-    assert (x, y, w, h) == (130.0, 105.0, 140.0, 45.0)
-    assert x + w <= 300 and y + h <= 150
 
 
 def test_audio_sync_accounts_for_audio_starting_after_video(wb, case, tmp_path):

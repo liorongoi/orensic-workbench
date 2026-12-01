@@ -35,10 +35,9 @@ Contents
 22. [Case work: custody, duplicates, search, export packages](#22-case-work-custody-duplicates-search-export-packages--forensiccaseworkpy)
 23. [Video operations](#23-video-operations--forensicvideoopspy)
 24. [Multi-camera synchronisation](#24-multi-camera-synchronisation--forensicsyncpy)
-25. [Detection, tracking and licence plates](#25-detection-tracking-and-licence-plates--forensicintel)
-26. [Redaction and verification](#26-redaction-and-verification--forensicredactionpy)
-27. [Batch conversion, command line, hardware profiles and sign-in](#27-batch-conversion-command-line-hardware-profiles-and-sign-in)
-28. [References](#28-references)
+25. [Redaction and verification](#25-redaction-and-verification--forensicredactionpy)
+26. [Batch conversion, command line, hardware profiles and sign-in](#26-batch-conversion-command-line-hardware-profiles-and-sign-in)
+27. [References](#27-references)
 
 ---
 
@@ -1825,62 +1824,14 @@ camera nearest to one case time, with each camera's offset and uncertainty print
 | Rewrite timestamps in the files | Changes evidence; the mapping is enough and is reversible. |
 | Generalised cross-correlation (GCC-PHAT) for audio | Sharper peaks, but more sensitive to reverberation differences between cameras; the envelope method is simpler to explain. A candidate for a later version. |
 
-## 25. Detection, tracking and licence plates — `forensic/intel/`
-
-These produce **investigative leads**. Every detection, track and plate reading is stored with
-the model, its weights hash, the settings, the hardware profile and the frame it came from, and
-starts *unreviewed*.
-
-**Detection.** YOLOX (Apache-2.0, COCO classes) through ONNX Runtime on hash-verified weights.
-The size (nano, tiny, s) and the frame sampling come from the hardware profile (§27); the run
-records which was used.
-
-**Tracking.** SORT-style tracking by detection (Bewley et al. 2016), deterministic: each track
-keeps a constant-velocity estimate of its box (alpha-beta filter, α = 0.6, β = 0.2); predicted
-boxes are matched to new detections of the same class greedily by IoU (highest first, at least
-0.25). Unmatched detections start tracks; a track unmatched for more than 8 processed frames ends;
-tracks with fewer than 3 detections are dropped. Tracking runs on video only; a still image gives
-detections without tracks. A track number is not an identity: the examiner merges and splits
-tracks and can add boxes by hand.
-
-**Licence plates.**
-
-1. *Localise*: two proposers, character grouping (character-sized components lined up
-   horizontally, dark-on-light and light-on-dark) and the morphological black-hat + horizontal
-   gradient + closing finder. Candidates are scored on character count and aspect ratio. In a
-   detection run, plates are searched in the lower part of each vehicle box (from 30 % of its
-   height down), on the frames where that vehicle is largest, upscaled to the profile's size.
-   A plate the finder misses can be marked by hand (four corners) and is read the same way.
-2. *Rectify*: the four corners are mapped to a fronto-parallel rectangle 64 px high.
-3. *Read*: Tesseract on several binarisations and scales; every distinct reading is kept with its
-   confidence and how many variants produced it. No character whitelist.
-4. *Format rules*: readings are checked against per-country regular expressions. A reading that
-   fits only after swapping commonly confused characters (0/O, 1/I, 5/S, 8/B, 2/Z, 6/G) is added
-   as a separate, lower-confidence, *format-adjusted* candidate.
-
-Nothing confirms a plate except an examiner: confirm, correct (the machine reading is kept) or
-reject. Plate search accepts `*` and `?` wildcards and matches the reviewed text, the machine's
-best reading and the alternatives, and says which one matched. In the test report a clear
-synthetic plate was read correctly; a real UK plate about 60 px wide and a motion-blurred plate
-were not, and stayed in the review queue.
-
-| Alternative | Why not |
-|---|---|
-| A cloud ALPR service | Sends plates and case material outside the lab. |
-| Accepting the top OCR reading automatically | Turns an uncertain reading into a "fact"; the review step is the point. |
-| Kalman filter and Hungarian matching | Little gain at CCTV frame rates for this purpose; greedy matching is simpler to explain and fully deterministic. |
-
-## 26. Redaction and verification — `forensic/redaction.py`
+## 25. Redaction and verification — `forensic/redaction.py`
 
 A redaction is a document (regions with keyframes, methods, audio choice) kept apart from the
 pixels. Rendering makes a new, linked evidence item; the original is untouched.
 
-- *Regions*: rectangles or ellipses with keyframes, linearly interpolated; or regions that follow
-  a track (one keyframe per tracked box). For vehicles, `part = plate_zone` covers only the band
-  where a plate normally sits: the middle 70 % of the box width and the lower 45 % of its height.
-  This is a fixed geometric approximation, not a detection.
+- *Regions*: rectangles or ellipses with keyframes, linearly interpolated.
 - *Methods*: solid mask, Gaussian blur, pixelation.
-- *Automatic*: faces (YuNet) and plates (the plate finder at score ≥ 0.45) on every frame.
+- *Automatic*: faces (YuNet) on every frame.
 - *Audio*: keep, mute (silence of the same length) or remove.
 - Every video frame is encoded (`-frames:v` equal to the source count; audio is trimmed or padded
   to the video), so a shorter audio track can no longer drop the last frame.
@@ -1891,23 +1842,20 @@ pixels. Rendering makes a new, linked evidence item; the original is untouched.
 - each region is obscured: a solid mask must be near-uniform and dark; for blur and pixelation,
   the correlation between the fine detail of source and output (high-pass: image minus a Gaussian
   blur with σ = 1.5) must be at most 0.3. Flat areas, with nothing to hide, are skipped;
-- the face detector (score ≥ 0.7) and the plate finder (score ≥ 0.6) run again on the output;
-  any hit less than 80 % covered by a region is reported as a possible miss;
-- tracked regions have no gap longer than the limit;
+- the face detector (score ≥ 0.7) runs again on the output; any face less than 80 % covered by
+  a region is reported as a possible miss;
 - the audio is what was asked for (a muted track must have peak sample 0).
 
-The verification is a check, not a guarantee. In the test report the automatic plate finder
-missed a car's plate and the verifier, which uses the same kind of detector, did not flag it;
-adding the plate zone of the tracked vehicles covered it. The verifier also flags road markings
-and existing pixelation as possible plates; it reports them rather than hiding them, so a person
-reviews the copy before release.
+The verification is a check, not a guarantee: the face detector can miss small or turned faces,
+and anything else sensitive (a plate, a sign) is only covered by the regions the examiner draws.
+A person reviews the copy before release.
 
 | Alternative | Why not |
 |---|---|
 | Edge energy as the "obscured" test | Pixelation creates new block edges, so correctly pixelated regions failed. |
 | Trusting the render without decoding it | The encoder can drop or duplicate frames; only the decoded output shows what a recipient sees. |
 
-## 27. Batch conversion, command line, hardware profiles and sign-in
+## 26. Batch conversion, command line, hardware profiles and sign-in
 
 **Batch conversion** (`forensic/batch.py`). Every file under a folder is identified from its
 bytes (the same signatures as §18), converted with one profile and checked. Method *auto*: the
@@ -1929,18 +1877,16 @@ reordered, dropped or truncated unnoticed), with the key from the password by sc
 goes only into an empty folder, checks every file against the manifest, then re-hashes every
 original and verifies the audit chain.
 
-**Hardware profiles** (`forensic/compute.py`). Detection, tracking, plate reading and batch
-conversion scale with the machine; classical filters do not (their results are bit-identical
-everywhere).
+**Hardware profiles** (`forensic/compute.py`). Batch conversion scales with the machine;
+classical filters do not (their results are bit-identical everywhere).
 
-| Profile | Chosen when | Detector | Every n-th frame | Max frames | Parallel conversions | Plate upscale |
-|---|---|---|---|---|---|---|
-| light | fewer than 4 threads or 8 GB | YOLOX nano | 4 | 1 500 | 1 | 480 px |
-| standard | 4+ threads and 8+ GB | YOLOX tiny | 2 | 6 000 | 2 | 640 px |
-| high | a usable GPU, or 12+ threads and 24+ GB | YOLOX s | 1 | 20 000 | 4 | 800 px |
+| Profile | Chosen when | Parallel conversions |
+|---|---|---|
+| light | fewer than 4 threads or 8 GB | 1 |
+| standard | 4+ threads and 8+ GB | 2 |
+| high | a usable GPU, or 12+ threads and 24+ GB | 4 |
 
-`FORENSIC_PROFILE` forces one. Each run records the profile and the settings it used, so a result
-can be repeated on another machine by forcing the same profile.
+`FORENSIC_PROFILE` forces one.
 
 **Optional sign-in** (`forensic/security.py`, `FORENSIC_AUTH=accounts`). Off by default. When on:
 scrypt password hashes (n = 2¹⁵, r = 8, p = 1, 16-byte salt, at least 12 characters); five wrong
@@ -1950,7 +1896,7 @@ viewer; each case lists its members, and a refused request is audited.
 
 ---
 
-## 28. References
+## 27. References
 
 Standards and guidelines
 

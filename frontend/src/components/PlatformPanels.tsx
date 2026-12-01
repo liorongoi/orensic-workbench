@@ -4,7 +4,7 @@ import { CaseMembers } from "./SignIn";
 import type { Evidence } from "../types";
 
 /* Panels for the platform services: case management (custody, tags, bookmarks, search,
-   retention, export), video operations and multi-camera sync, detection / plates / redaction,
+   retention, export), video operations and multi-camera sync, redaction,
    and batch conversion. Every action calls the server, which records it in the audit log. */
 
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -423,131 +423,29 @@ function Timeline({ data }: { data: J }) {
   );
 }
 
-// Detection, plates and redaction ------------------------------------------------------------------------------
+// Redaction ------------------------------------------------------------------------------------------------------
 
-export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common) {
+export function RedactionPanel({ ev, frame, onEvidence, onChanged }: Common) {
   const { busy, run, status } = useRun();
-  const [prof, setProf] = useState<J | null>(null);
-  const [opts, setOpts] = useState({ classes: "car,truck,bus,motorcycle,bicycle,person", min_score: 0.35, plates: true, country: "ANY", frame_step: 0 });
-  const [runs, setRuns] = useState<J[]>([]);
-  const [tracks, setTracks] = useState<J[]>([]);
-  const [queue, setQueue] = useState<J[]>([]);
-  const [overlay, setOverlay] = useState(0);
-  const [plateQ, setPlateQ] = useState("");
-  const [allItems, setAllItems] = useState(false);
-  const [found, setFound] = useState<J | null>(null);
   const [regions, setRegions] = useState<J[]>([]);
   const [box, setBox] = useState({ x: 0, y: 0, w: 60, h: 60 });
-  const [auto, setAuto] = useState({ faces: true, plates: false });
+  const [faces, setFaces] = useState(true);
   const [method, setMethod] = useState("pixelate");
   const [audio, setAudio] = useState("keep");
   const [prev, setPrev] = useState<string | null>(null);
   const [redacted, setRedacted] = useState<J | null>(null);
 
-  const load = async () => {
-    const [r, t, q] = await Promise.all([
-      http<J[]>("GET", `/api/cases/${caseId}/detection-runs${ev ? `?evidence_id=${ev.id}` : ""}`),
-      http<J[]>("GET", `/api/cases/${caseId}/tracks${ev ? `?evidence_id=${ev.id}` : ""}`),
-      http<J[]>("GET", `/api/cases/${caseId}/plates/review-queue`),
-    ]);
-    setRuns(r);
-    setTracks(t);
-    setQueue(q);
-  };
-  useEffect(() => {
-    http<J>("GET", "/api/platform/profile").then(setProf).catch(() => {});
-  }, []);
   useEffect(() => {
     setRegions([]);
     setPrev(null);
     setRedacted(null);
-    load().catch(() => {});
-  }, [ev?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ev?.id]);
 
   if (!ev) return <p className="muted">Select an item.</p>;
-  const doc = () => ({ regions, audio, auto: { ...auto, method } });
-  const shown = allItems ? queue : queue.filter((p) => p.evidence_id === ev.id);
-  const after = () => { load(); onChanged(); };
+  const doc = () => ({ regions, audio, auto: { faces, method } });
   return (
     <div className="pp">
-      {prof && (
-        <p className="muted small">
-          Hardware profile <b>{prof.profile.name}</b> ({prof.profile.reason}): {prof.profile.detector.replace("detect.", "")}, every {prof.profile.frame_step} frame(s).
-          Runs locally; nothing is sent to outside services.
-        </p>
-      )}
-      <Section title="Detect and track objects" open>
-        <input value={opts.classes} onChange={(e) => setOpts({ ...opts, classes: e.target.value })} title="classes" />
-        <div className="row">
-          <label className="small">min score <input type="number" min={0.05} max={0.99} step={0.05} value={opts.min_score} onChange={(e) => setOpts({ ...opts, min_score: +e.target.value })} /></label>
-          <label className="small">every <input type="number" min={0} value={opts.frame_step} onChange={(e) => setOpts({ ...opts, frame_step: +e.target.value })} title="0 = profile default" /> frame(s)</label>
-        </div>
-        <div className="row">
-          <label className="small"><input type="checkbox" checked={opts.plates} onChange={(e) => setOpts({ ...opts, plates: e.target.checked })} /> read plates</label>
-          <select value={opts.country} onChange={(e) => setOpts({ ...opts, country: e.target.value })}>
-            {["ANY", "IL", "GB", "EU", "US"].map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </div>
-        <button className="primary" disabled={!!busy} onClick={() => run("Detecting (this can take a while)", () => http<J>("POST", `/api/evidence/${ev.id}/detect`, {
-          classes: opts.classes.split(",").map((s) => s.trim()).filter(Boolean), min_score: opts.min_score, plates: opts.plates,
-          country: opts.country, ...(opts.frame_step ? { frame_step: opts.frame_step } : {}),
-        }), (r) => `${r.stats.detections} detection(s), ${r.stats.tracks ?? 0} track(s), ${r.stats.plates ?? 0} plate candidate(s)`).then(after)}>
-          Run detection
-        </button>
-        {runs.length > 0 && <p className="muted small">{runs.length} run(s) on this item; latest {runs[runs.length - 1].created_at.slice(0, 16).replace("T", " ")} with {runs[runs.length - 1].models.map((m: J) => m.id ?? m.model ?? m.plate_localiser ?? "model").join(", ")}.</p>}
-        {runs.length > 0 && (
-          <>
-            <button onClick={() => setOverlay((k) => k + 1)}>Show boxes at frame {frame}</button>
-            {overlay > 0 && <img className="pp-img" src={`/api/evidence/${ev.id}/overlay/${frame}.png?k=${overlay}`} alt="detections" />}
-          </>
-        )}
-      </Section>
-      {tracks.length > 0 && (
-        <Section title={`Tracks (${tracks.length})`}>
-          <table className="pp-table">
-            <tbody>
-              {tracks.map((t) => (
-                <tr key={t.id} className={t.status === "rejected" ? "muted" : ""}>
-                  <td>#{t.number}</td>
-                  <td>{t.label || t.cls}</td>
-                  <td className="small">{t.start_frame}–{t.end_frame} · {t.boxes.length} boxes{t.attributes?.colour?.colour ? ` · ${t.attributes.colour.colour}` : ""}</td>
-                  <td>
-                    <button className="link small" onClick={() => run("Saving", () => http("PATCH", `/api/tracks/${t.id}`, { status: "confirmed" })).then(after)}>✓</button>
-                    <button className="link small" onClick={() => run("Saving", () => http("PATCH", `/api/tracks/${t.id}`, { status: "rejected" })).then(after)}>✕</button>
-                    <button className="link small" title="add to redaction" onClick={async () => {
-                      const r = await run("Loading", () => http<J[]>("POST", `/api/evidence/${ev.id}/track-regions`, { track_ids: [t.id], method }));
-                      if (r) setRegions((x) => [...x, ...r]);
-                    }}>▦</button>
-                    {["car", "truck", "bus", "motorcycle"].includes(t.cls) && (
-                      <button className="link small" title="add this vehicle's plate zone to the redaction (lower middle of its box; check the result)" onClick={async () => {
-                        const r = await run("Loading", () => http<J[]>("POST", `/api/evidence/${ev.id}/track-regions`, { track_ids: [t.id], method, part: "plate_zone" }));
-                        if (r) setRegions((x) => [...x, ...r]);
-                      }}>▭</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <a className="button" href={`/api/cases/${caseId}/tracks/export?fmt=csv&evidence_id=${ev.id}`} download>⤓ CSV</a>
-        </Section>
-      )}
-      <Section title={`Plate review queue (${shown.length}${allItems ? " in the case" : " on this item"})`} open={shown.length > 0}>
-        <p className="muted small">Machine readings are candidates. A reading only counts once an examiner confirms or corrects it.</p>
-        <label className="small"><input type="checkbox" checked={allItems} onChange={(e) => setAllItems(e.target.checked)} /> show every item in the case</label>
-        {shown.slice(0, 30).map((p) => <PlateCard key={p.id} p={p} onDone={after} />)}
-        <div className="row">
-          <input placeholder="search plates, * and ? allowed" value={plateQ} onChange={(e) => setPlateQ(e.target.value)} />
-          <button onClick={() => run("Searching", () => http<J>("POST", "/api/intel/search", { plate: plateQ, case_ids: [caseId] })).then((r) => r && setFound(r))}>Find</button>
-        </div>
-        {found && (
-          <ul className="pp-list">
-            <li className="muted small">{found.total} match(es)</li>
-            {found.results.map((r: J) => <li key={r.id}>{r.reviewed_text || r.best_text || "?"} <span className="small muted">· {r.status} · frame {r.frame} · matched {r.matched_on}</span></li>)}
-          </ul>
-        )}
-      </Section>
-      <Section title="Redaction">
+      <Section title="Redaction" open>
         <p className="muted small">Regions are kept as a document; the original is never changed. Rendering makes a new, linked copy and checks it.</p>
         <div className="row">
           {(["x", "y", "w", "h"] as const).map((k) => (
@@ -563,8 +461,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
           ))}
         </ul>
         <div className="row">
-          <label className="small"><input type="checkbox" checked={auto.faces} onChange={(e) => setAuto({ ...auto, faces: e.target.checked })} /> faces (auto)</label>
-          <label className="small"><input type="checkbox" checked={auto.plates} onChange={(e) => setAuto({ ...auto, plates: e.target.checked })} /> plates (auto)</label>
+          <label className="small"><input type="checkbox" checked={faces} onChange={(e) => setFaces(e.target.checked)} /> faces (auto)</label>
         </div>
         <div className="row">
           <select value={method} onChange={(e) => setMethod(e.target.value)}>{["pixelate", "blur", "solid"].map((m) => <option key={m}>{m}</option>)}</select>
@@ -574,7 +471,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
           const res = await fetch(`/api/evidence/${ev.id}/redaction-preview/${frame}.png`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(doc()) });
           if (res.ok) setPrev(URL.createObjectURL(await res.blob()));
         }}>Preview frame {frame}</button>
-        <button className="primary" disabled={!!busy || (!regions.length && !auto.faces && !auto.plates)} onClick={async () => {
+        <button className="primary" disabled={!!busy || (!regions.length && !faces)} onClick={async () => {
           const d = await run("Saving", () => http<J>("POST", `/api/evidence/${ev.id}/documents`, { kind: "redaction", name: "Redaction", doc: doc() }));
           if (!d) return;
           const out = await run("Rendering and checking every frame", () => http<Evidence>("POST", `/api/documents/${d.id}/render`, { codec: "h264" }));
@@ -584,41 +481,11 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
         {redacted && (
           <p className={`status ${redacted.ok ? "ok" : "bad"}`}>
             {redacted.ok ? "Check passed" : "Check found problems"}: frames {redacted.frames_in} → {redacted.frames_out}, {redacted.frames_with_problems} frame(s) flagged,
-            {" "}{redacted.tracking_gaps?.length ?? 0} tracking gap(s), audio: {redacted.audio?.detail}. {redacted.note}
+            audio: {redacted.audio?.detail}. {redacted.note}
           </p>
         )}
       </Section>
       {status}
-    </div>
-  );
-}
-
-function PlateCard({ p, onDone }: { p: J; onDone: () => void }) {
-  const [text, setText] = useState(p.best_text);
-  const [busy, setBusy] = useState(false);
-  const act = async (action: string) => {
-    setBusy(true);
-    try {
-      await http("POST", `/api/plates/${p.id}/review`, { action, text });
-      onDone();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="pp-plate">
-      <img src={urls.derived(p.rectified_sha256)} alt="plate" />
-      <div>
-        <div className="small">
-          frame {p.frame} · machine read <b className="mono">{p.best_text || "–"}</b> ({Math.round(p.best_confidence * 100)}%){p.format_match ? ` · ${p.format_match} format` : ""}
-        </div>
-        {p.candidates?.length > 1 && <div className="muted small">alternatives: {p.candidates.slice(1, 5).map((c: J) => c.text).join(", ")}</div>}
-        <div className="row">
-          <input className="mono" value={text} onChange={(e) => setText(e.target.value.toUpperCase())} />
-          <button disabled={busy} onClick={() => act(text === p.best_text ? "confirm" : "correct")}>{text === p.best_text ? "Confirm" : "Correct"}</button>
-          <button disabled={busy} onClick={() => act("reject")}>Reject</button>
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 """HTTP API for the platform services: case management, custody and export, video operations,
-multi-camera synchronisation, detection/tracking/plates, redaction, batch conversion and the
+multi-camera synchronisation, redaction, batch conversion and the
 optional lab sign-in. Mounted by api.py under /api (and /api/v1)."""
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _role() -> str:
 
 @router.get("/platform/profile")
 def profile():
-    return {"profile": compute.hardware_profile(), "intelligence": core.wb().intel.capabilities(),
+    return {"profile": compute.hardware_profile(),
             "auth": "accounts" if security.enabled() else "none"}
 
 
@@ -387,110 +387,6 @@ def synchronized_frames(case_id: str, body: dict = Body(...)):
     return core.wb().sync.synchronized_frames(case_id, T, core.actor(), body.get("evidence_ids"))
 
 
-# Detection, tracking and plates --------------------------------------------------------------------------
-
-
-@router.post("/evidence/{evidence_id}/detect")
-def detect(evidence_id: str, body: dict = Body(default={})):
-    allowed = ("classes", "min_score", "frame_step", "start", "end", "model", "track", "plates", "country",
-               "plate_frames_per_track")
-    return core.queued("intel.detect", evidence_id=evidence_id, **{k: body[k] for k in allowed if k in body})
-
-
-@router.get("/cases/{case_id}/detection-runs")
-def runs(case_id: str, evidence_id: str | None = None):
-    return core.wb().intel.runs(case_id, evidence_id)
-
-
-@router.get("/detection-runs/{run_id}")
-def get_run(run_id: str):
-    return core.wb().intel.get_run(run_id)
-
-
-@router.get("/detection-runs/{run_id}/detections")
-def detections(run_id: str, frame: int | None = None):
-    return core.wb().intel.detections(run_id, frame)
-
-
-@router.get("/evidence/{evidence_id}/overlay/{n}.png")
-def overlay(evidence_id: str, n: int):
-    return Response(core.wb().intel.overlay(evidence_id, n), media_type="image/png")
-
-
-@router.get("/cases/{case_id}/tracks")
-def tracks(case_id: str, evidence_id: str | None = None, run_id: str | None = None):
-    return core.wb().intel.tracks(case_id, evidence_id, run_id)
-
-
-@router.get("/cases/{case_id}/tracks/export")
-def export_tracks(case_id: str, fmt: str = "json", evidence_id: str | None = None):
-    data, mime = core.wb().intel.export_tracks(case_id, core.actor(), fmt, evidence_id)
-    return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="tracks.{fmt}"'})
-
-
-@router.patch("/tracks/{track_id}")
-def update_track(track_id: str, body: dict = Body(...)):
-    return core.wb().intel.update_track(track_id, core.actor(), label=body.get("label"), status=body.get("status"))
-
-
-@router.post("/tracks/{track_id}/merge")
-def merge_track(track_id: str, body: dict = Body(...)):
-    return core.wb().intel.merge_tracks(track_id, _req(body, "other_id"), core.actor())
-
-
-@router.post("/tracks/{track_id}/split")
-def split_track(track_id: str, body: dict = Body(...)):
-    return core.wb().intel.split_track(track_id, _req(body, "frame", int), core.actor())
-
-
-@router.post("/tracks/{track_id}/boxes")
-def add_track_box(track_id: str, body: dict = Body(...)):
-    return core.wb().intel.add_track_box(track_id, _req(body, "frame", int), _req(body, "box"), core.actor())
-
-
-@router.get("/cases/{case_id}/plates")
-def plates(case_id: str, status: str | None = None, evidence_id: str | None = None):
-    return core.wb().intel.plates(case_id, status, evidence_id)
-
-
-@router.get("/cases/{case_id}/plates/review-queue")
-def review_queue(case_id: str):
-    return core.wb().intel.review_queue(case_id)
-
-
-@router.get("/plates/{plate_id}")
-def get_plate(plate_id: str):
-    return core.wb().intel.get_plate(plate_id)
-
-
-@router.post("/plates/{plate_id}/review")
-def review_plate(plate_id: str, body: dict = Body(...)):
-    return core.wb().intel.review_plate(plate_id, _req(body, "action"), core.actor(), body.get("text", ""), body.get("note", ""))
-
-
-@router.post("/evidence/{evidence_id}/plates")
-def add_plate(evidence_id: str, body: dict = Body(...)):
-    return core.wb().intel.add_plate(evidence_id, _req(body, "frame", int), _req(body, "corners"), core.actor(),
-                                     body.get("country", "ANY"))
-
-
-@router.post("/intel/search")
-def intel_search(body: dict = Body(...)):
-    vis = _visible()
-    cases = body.get("case_ids") or [c["id"] for c in core.wb().list_cases()]
-    if vis is not None:
-        cases = [c for c in cases if c in vis]
-    return core.wb().intel.search(core.actor(), case_ids=cases, plate=body.get("plate"), cls=body.get("cls"),
-                                  evidence_ids=body.get("evidence_ids"), min_score=float(body.get("min_score", 0)),
-                                  reviewed_only=bool(body.get("reviewed_only")), time_from=body.get("time_from"),
-                                  time_to=body.get("time_to"), limit=int(body.get("limit", 200)), offset=int(body.get("offset", 0)))
-
-
-@router.get("/cases/{case_id}/cross-camera")
-def cross_camera(case_id: str, min_similarity: float = 0.6):
-    return core.wb().intel.cross_camera_candidates(case_id, core.actor(), min_similarity)
-
-
 # Annotation and redaction ------------------------------------------------------------------------------
 
 
@@ -508,11 +404,6 @@ def documents(case_id: str, evidence_id: str | None = None):
 @router.get("/documents/{doc_id}")
 def get_document(doc_id: str):
     return core.wb().redaction.get(doc_id)
-
-
-@router.post("/evidence/{evidence_id}/track-regions")
-def track_regions(evidence_id: str, body: dict = Body(...)):
-    return core.wb().redaction.track_regions(evidence_id, _req(body, "track_ids"), body.get("method", "pixelate"), body.get("part", "whole"))
 
 
 @router.post("/evidence/{evidence_id}/redaction-preview/{n}.png")

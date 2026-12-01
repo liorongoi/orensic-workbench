@@ -21,7 +21,7 @@ Contents
 11. [Audit and independent review](#11-audit-and-independent-review)
 12. [Reports](#12-reports)
 13. [Video and synchronisation](#13-video-and-synchronisation)
-14. [Detection, plates and redaction](#14-detection-plates-and-redaction)
+14. [Redaction](#14-redaction)
 15. [Case management](#15-case-management)
 16. [Batch conversion and the command line](#16-batch-conversion-and-the-command-line)
 17. [Working with several examiners](#17-working-with-several-examiners)
@@ -97,7 +97,7 @@ The case list is the first page. When you open a case the screen has four parts:
 +-----------------------------+----------------------------------+-----------------+
 | Enhance  Authenticate       |  label · size · zoom  Crop Fit 1:1 | Evidence  › |
 | Measure  Video & sync       |                                  | [Triage][+ Add]|
-| Detect & redact  Case       |                                  |                 |
+| Redact  Case               |                                  |                 |
 | Audit & review        ⇄  ‹  |        image or video frame      | evidence list   |
 |                             |                                  |                 |
 | tools for the selected tab  |                                  | ✓ Verify        |
@@ -112,8 +112,7 @@ The case list is the first page. When you open a case the screen has four parts:
   see 17.1).
 - **Tools panel** (on the left by default): seven tabs. **Enhance** builds processing chains.
   **Authenticate** runs analyses. **Measure** takes heights, distances and speeds. **Video & sync**
-  extracts clips and synchronises cameras (see 13). **Detect & redact** finds objects and plates
-  and makes redacted copies (see 14). **Case** holds case details, custody, search, export
+  extracts clips and synchronises cameras (see 13). **Redact** makes redacted copies (see 14). **Case** holds case details, custody, search, export
   packages and batch conversion (see 15 and 16). **Audit & review** shows the log and runs the
   independent review. Click **⇄** to move the tools panel to the other side; Lucida remembers
   your choice.
@@ -870,52 +869,21 @@ metre). If the distances differ a lot, prefer an event or the brightness method.
 
 ---
 
-## 14. Detection, plates and redaction
+## 14. Redaction
 
-Open the **Detect & redact** tab. Everything here runs on this computer; nothing is sent out.
-The line at the top shows the hardware profile, which decides the detector size and how many
-frames are examined (see 16.3).
+Open the **Redact** tab. Everything here runs on this computer; nothing is sent out.
 
-### 14.1 Detecting and tracking objects
-
-Choose the classes (for example `car,person`), the minimum score and whether to read plates, and
-click **Run detection**. On video, detections are joined into tracks. **Show boxes at frame**
-draws them on the current frame.
-
-A track number only means the boxes overlapped from frame to frame. Mark each track **✓**
-(confirmed) or **✕** (rejected); tracks can be merged and split through the API when the tracker
-swapped or split them. **⤓ CSV** exports the tracks.
-
-### 14.2 Reviewing plate readings
-
-Each plate reading appears in the **Plate review queue** with the rectified plate image, the
-machine's best reading, its confidence and the alternatives. Nothing counts until you act:
-
-- **Confirm** if the reading is right;
-- type the right text and **Correct** (the machine reading is kept in the record);
-- **Reject** if the plate cannot be read.
-
-The queue shows the selected item; tick **show every item in the case** to see all. Search plates
-with `*` (any characters) and `?` (one character), for example `12*67`; each hit says whether it
-matched the reviewed text or a machine reading. Small or blurred plates are often unreadable by
-the machine; read them yourself or reject them.
-
-### 14.3 Redacting a video or image
-
-1. Add regions: **+ Box** adds a rectangle held from the current frame; **▦** next to a track
-   adds a region that follows that track; **▭** next to a vehicle track covers only its plate
-   zone (the lower middle of the vehicle box). Tick **faces (auto)** and **plates (auto)** to
-   find faces and plates on every frame.
+1. Add regions: **+ Box** adds a rectangle held from the current frame. Tick **faces (auto)** to
+   find and cover faces on every frame.
 2. Choose the method (pixelate, blur or solid) and, for video, the audio (keep, mute or remove).
 3. **Preview frame** shows the current frame redacted.
 4. **Render redacted copy** makes a new, linked item and checks every frame of it: that no frame
-   was lost, that each region is really obscured, that the face and plate detectors find nothing
-   uncovered, and that the audio is as asked.
+   was lost, that each region is really obscured, that the face detector finds nothing uncovered,
+   and that the audio is as asked.
 
-The check reports problems; it does not prove the copy is safe. Detectors miss small or turned
-faces and some plates, and they also flag things that are not plates (road markings). Always play
-the redacted copy through before release. The **▭** plate zone is a fixed estimate; check it on
-vehicles seen from the side.
+The check reports problems; it does not prove the copy is safe. The face detector misses small or
+turned faces, and plates, signs and other details are covered only by the boxes you draw. Always
+play the redacted copy through before release.
 
 ---
 
@@ -978,10 +946,9 @@ success.
 
 ### 16.3 Hardware profile
 
-Detection, plate reading and batch conversion adapt to the computer: **light**, **standard** or
-**high**, chosen from the processor, memory and graphics card. The profile only changes how much
-work is done (detector size, how many frames are examined, how many files are converted at once).
-It is recorded with every run. An administrator can force one with `FORENSIC_PROFILE`. Image
+Batch conversion adapts to the computer: **light**, **standard** or **high**, chosen from the
+processor, memory and graphics card. The profile only changes how many files are converted at
+once. An administrator can force one with `FORENSIC_PROFILE`. Image
 filters do not depend on the profile: they give the same result on every computer.
 
 ---
