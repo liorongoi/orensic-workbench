@@ -80,6 +80,8 @@ def qp_range(codec: str | None) -> tuple[int, int]:
 
 
 BLOCK_ATTEMPTS = 3
+# Packets read past the last frame wanted: more than any decoder holds back for reordering (H.264 at most 16).
+REORDER_MARGIN = 32
 
 
 def blocks(path: Path, settings: Settings, start: int, count: int, width: int, height: int) -> dict[int, dict]:
@@ -107,15 +109,19 @@ def blocks(path: Path, settings: Settings, start: int, count: int, width: int, h
 
 def _decode_blocks(path: Path, settings: Settings, start: int, count: int, width: int) -> dict[int, dict]:
     mbw = (width + MB - 1) // MB
+    # The grid is read from ffprobe, not ffmpeg. Since FFmpeg 7 the ffmpeg tool runs its demuxer, decoder,
+    # filters and muxer in separate threads, all logging to the same stderr, and when the run stops (at the frame
+    # limit or the end of the file) their messages land inside the decoder's grid and rows are lost; on the CI's
+    # FFmpeg 8 the same frame came out short on every retry. ffprobe reads and decodes in one thread, so nothing
+    # else prints while the decoder prints a grid. "-threads 1" also keeps the decoder itself single-threaded.
     # -debug turns the log up to debug level. "repeat" keeps identical rows that would otherwise be folded into
-    # "Last message repeated n times".
+    # "Last message repeated n times". The decoder prints grids in display order, so packets are read past the last
+    # frame wanted (REORDER_MARGIN) to be sure every frame up to it has been output; later frames are not kept.
     cmd = [
-        settings.ffmpeg, "-nostdin", "-hide_banner", "-nostats", "-loglevel", "repeat+debug", "-threads", "1",
-        "-debug", "mb_type+qp", "-i", str(path), "-map", "0:v:0", "-frames:v", str(start + count + 1), "-f", "null", "-",
+        settings.ffprobe, "-hide_banner", "-loglevel", "repeat+debug", "-threads", "1", "-debug", "mb_type+qp",
+        "-select_streams", "v:0", "-show_entries", "frame=pict_type", "-of", "csv",
+        "-read_intervals", f"%+#{start + count + REORDER_MARGIN}", str(path),
     ]
-    # FFmpeg 8 decodes in its own thread and can stop while that thread is still printing the last frame's grid,
-    # so one frame more than needed is decoded and only frames before it are kept. At the end of the file the
-    # decoder is flushed and finishes printing.
     last = start + count - 1
     out: dict[int, dict] = {}
     n = -1

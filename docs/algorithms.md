@@ -203,8 +203,11 @@ are closed, platform-specific, and their output cannot be independently checked.
 The **▦ MB** view shows how the encoder coded each 16×16 macroblock of a frame. Nothing is
 estimated: everything is what FFmpeg's own decoder reports while decoding the original.
 
-- **Block class and QP.** FFmpeg is run with `-debug mb_type+qp`, which prints one line per
-  macroblock row for every decoded frame: each cell is the block's quantiser followed by a
+- **Block class and QP.** ffprobe is run with `-debug mb_type+qp` and one decoder thread, which
+  prints one line per macroblock row for every decoded frame. ffprobe is used rather than the
+  `ffmpeg` tool because it reads and decodes in a single thread, so no other thread's messages
+  can land inside a grid (since FFmpeg 7 the `ffmpeg` tool runs demuxer, decoder and muxer in
+  separate threads that share the log). In the grid, each cell is the block's quantiser followed by a
   type symbol (`libavcodec/mpegutils.c`). The symbols are grouped into intra (`I`, `i`, `A`,
   PCM), forward (`>`, and `G` global motion compensation), backward (`<`), bi (`X`), direct
   (`D`) and skip (`S`, `d`, `g`). A line is taken as a row only when it has exactly one cell per
