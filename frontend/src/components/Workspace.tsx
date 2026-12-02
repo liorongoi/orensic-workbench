@@ -25,7 +25,7 @@ import { AuditPanel } from "./AuditPanel";
 import { AuthPanel } from "./AuthPanel";
 import { ChainEditor } from "./ChainEditor";
 import { ConvertPanel, RecorderTimingPanel } from "./ConvertPanel";
-import { BatchPanel, CasePanel, IntelPanel, VideoPanel } from "./PlatformPanels";
+import { BatchPanel, CasePanel, RedactionPanel, VideoPanel } from "./PlatformPanels";
 import { CODEC_VIEW_CODECS, CodecBar, describeBlock } from "./CodecBar";
 import { FrameStrip } from "./FrameStrip";
 import { MEASURE_FIELDS, MeasurePanel, type PointFields } from "./MeasurePanel";
@@ -50,10 +50,10 @@ const clampWidths = (w: Widths): Widths => ({
   right: Math.round(Math.min(760, Math.max(280, w.right))),
 });
 
-type Tab = "enhance" | "authenticate" | "measure" | "video" | "intel" | "case" | "audit";
-const TABS: Tab[] = ["enhance", "authenticate", "measure", "video", "intel", "case", "audit"];
+type Tab = "enhance" | "authenticate" | "measure" | "video" | "redact" | "case" | "audit";
+const TABS: Tab[] = ["enhance", "authenticate", "measure", "video", "redact", "case", "audit"];
 const TAB_LABEL: Record<Tab, string> = {
-  enhance: "Enhance", authenticate: "Authenticate", measure: "Measure", video: "Video & sync", intel: "Detect & redact",
+  enhance: "Enhance", authenticate: "Authenticate", measure: "Measure", video: "Video & sync", redact: "Redact",
   case: "Case", audit: "Audit & review",
 };
 type ExtPick = { field: string; count: number };
@@ -461,8 +461,8 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
       case "tab-video":
         showTab("video");
         break;
-      case "tab-intel":
-        showTab("intel");
+      case "tab-redact":
+        showTab("redact");
         break;
       case "tab-case":
         showTab("case");
@@ -1428,7 +1428,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               }}
             />
           )}
-          {(tab === "video" || tab === "intel" || tab === "case") && (() => {
+          {(tab === "video" || tab === "redact" || tab === "case") && (() => {
             const common = {
               caseId, ev: ev ?? null, evidence, frame,
               onEvidence: async (c: Evidence) => {
@@ -1439,7 +1439,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               onChanged: () => setAuditKey((k) => k + 1),
             };
             if (tab === "video") return ev && ev.media_type !== "container" ? <VideoPanel key={ev.id} {...common} /> : null;
-            if (tab === "intel") return ev && ev.media_type !== "container" ? <IntelPanel key={ev.id} {...common} /> : null;
+            if (tab === "redact") return ev && ev.media_type !== "container" ? <RedactionPanel key={ev.id} {...common} /> : null;
             return (
               <>
                 <CasePanel {...common} />

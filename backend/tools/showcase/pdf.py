@@ -214,8 +214,8 @@ class Doc:
                                         f"points; {sum(1 for a in r['analyses'] if a.get('error'))} not installed"),
             ("Workflows", f"{len(wf_ok)} of {len(r['workflows'])} completed"),
             ("Audit log", f"{r['audit_ok']['entries']} entries, hash chain {'intact' if r['audit_ok']['ok'] else 'BROKEN'}"),
-            ("Environment", f"Python {env['python']}, OpenCV {env['opencv']}, NumPy {env['numpy']}, {env['ffmpeg'].split(' Copyright')[0]}, "
-                            f"Tesseract {env['tesseract']}; {env['machine']}"),
+            ("Environment", f"Python {env['python']}, OpenCV {env['opencv']}, NumPy {env['numpy']}, {env['ffmpeg'].split(' Copyright')[0]}; "
+                            f"{env['machine']}"),
         ]
         self.add(kv(rows, 48 * mm), PageBreak())
 
@@ -224,10 +224,6 @@ class Doc:
         self.add(P("Running everything end to end surfaced these defects. Each was fixed and covered by a new automated test "
                    "before this report was generated."))
         rows = [["Area", "Problem", "Fix"],
-                ["Plate search", "Wildcards (12*67) were stripped before matching, so searches only found exact text.",
-                 "Wildcards are kept; the text between them is normalised."],
-                ["Plate reading", "On still images no vehicle was searched for a plate (the tracker needs 3 frames).",
-                 "Tracking is off for single images; short tracks are still read."],
                 ["Export package", "'Include the PDF report' called the report renderer wrongly and failed.", "Corrected; tested."],
                 ["Redaction", "Re-encoding a video whose audio was slightly shorter dropped the last video frame "
                               "(30 in, 29 out). The built-in check caught it and marked the copy as failed.",
@@ -244,10 +240,7 @@ class Doc:
                  "closed explicitly. Windows CI is green."],
                 ["Audio sync", "Audio cross-correlation ignored a container's audio start delay, so camera B came out "
                  "0.011 s off (10× its stated uncertainty).", "The audio is aligned to the first video frame using each "
-                 "stream's start time; the error is now under 0.001 s."],
-                ["Redaction coverage", "The automatic plate finder missed the silver car's plate in the street video, and the "
-                 "verifier did not flag it.", "New option: a region that follows the plate zone of a tracked vehicle. The "
-                 "report shows both passes."]]
+                 "stream's start time; the error is now under 0.001 s."]]
         self.add(grid(rows, [28 * mm, 82 * mm, W - 110 * mm]), PageBreak())
 
     def inputs(self):
@@ -417,84 +410,27 @@ class Doc:
                            f"sampling step only; it does not include microphone distance unless the examiner enters it. "
                            f"Event-based methods are limited to ±1 frame (0.04 s), as stated.", "small"))
             self.add(img(v["grid"], W, 70 * mm), P(f"All cameras at the same case time ({E(v['grid_time'])})", "cap"))
-        if "error" not in w.get("detection", {"error": 1}):
-            v = w["detection"]
-            self.wf_header("6. Object detection and tracking",
-                           "YOLOX (Apache-2.0, run locally with ONNX Runtime) on every frame of the street pan, followed by the "
-                           "IoU tracker. The hardware profile chose the model and sampling; the run records it.")
-            p = v["run"]["params"]
-            self.add(kv([("Model", E(", ".join(str(m.get("model", m.get("plate_localiser", ""))) for m in v["run"]["models"]))),
-                         ("Parameters", E(f"classes {p['classes']}, min score {p['min_score']}, every {p['frame_step']} frame(s), profile {p['profile']}")),
-                         ("Tracker", E(json.dumps(p["tracker"]))), ("Result", E(json.dumps(v["run"]["stats"])))]))
-            rows = [["Track", "Class", "Frames", "Boxes", "Mean score", "Colour"]] + [
-                [f"#{t['number']}", t["cls"], f"{t['start_frame']}–{t['end_frame']}", str(t["boxes"]), str(t["mean_score"]), str(t["colour"] or "")] for t in v["tracks"]]
-            self.add(grid(rows, [16 * mm, 20 * mm, 22 * mm, 16 * mm, 22 * mm, W - 96 * mm]))
-            third = (W - 6 * mm) / 3
-            t = Table([[img(p_, third, 70 * mm) for p_ in v["overlays"]], [P(f"frame {n}", "cap") for n in (0, 15, 29)]], colWidths=[third + 2 * mm] * 3)
-            self.add(t)
-        if "error" not in w.get("plates", {"error": 1}):
-            v = w["plates"]
-            self.wf_header("7. Licence plates: reading and human review",
-                           f"Plate localisation (character grouping, morphology, bright regions), perspective rectification and "
-                           f"OCR ({E(v['ocr']['engine'])} {E(v['ocr']['version'])}, no character whitelist) over several "
-                           "binarisation and scale variants; candidates are checked against plate formats. A reading never "
-                           "becomes 'confirmed' by itself: an examiner confirms, corrects or rejects it.")
-            for c in v["cases"]:
-                self.add(CondPageBreak(60 * mm))
-                self.add(P(f"{E(c['input'])} — {E(self.r['inputs'][c['input']]['description'])}", "h3"))
-                for p_ in c["plates"]:
-                    cands = ", ".join(f"{x['text']} ({x['confidence']})" for x in p_["candidates"] if x["text"])
-                    t = Table([[img(c["overlay"], 60 * mm, 50 * mm), img(p_["rectified"], 45 * mm, 20 * mm),
-                                P(f"Machine best: <b>{E(p_['best_text'] or '—')}</b> ({p_['confidence']}), format {E(p_['format'] or 'none')}"
-                                  f"<br/>Alternatives: {E(cands)}", "cell")]], colWidths=[62 * mm, 47 * mm, W - 109 * mm])
-                    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
-                    self.add(t)
-            rows = [["Input", "Machine reading", "Examiner decision", "Reviewed text"]] + [
-                [r_["input"], r_["machine"] or "—", r_["status"], r_["reviewed_text"] or "—"] for r_ in v["reviews"]]
-            self.add(grid(rows, [30 * mm, 35 * mm, 35 * mm, W - 100 * mm]))
-            self.add(P(f"Search '{E(v['search']['query'])}': {v['search']['total']} hit(s) — "
-                       + E("; ".join(f"{h['reviewed_text']} ({h['status']}, matched on {h['matched_on']})" for h in v["search"]["results"])), "small"))
-            self.add(P("Limitation: the real UK plate (about 60 px wide) and the real motion-blurred plate are not read "
-                       "correctly by OCR. They stay in the review queue for a person to read or reject, which is the intended "
-                       "behaviour; the system does not present them as results.", "small"))
         if "error" not in w.get("redaction", {"error": 1}):
             v = w["redaction"]
-            self.wf_header("8. Redaction with verification, and an annotated exhibit",
-                           "Tracked people are blurred, a sign is masked with keyframes, faces and plates are pixelated "
-                           "automatically and the audio is muted. The rendered copy is new linked evidence; the original is untouched. "
-                           "The verification decodes the output and checks every frame.")
-            fp = v.get("first_pass")
-            if fp:
-                fv = fp["verification"]
-                self.add(P(f"<b>First pass (automatic plate finder only).</b> Verification result: "
-                           f"<b>{'passed' if fv['ok'] else 'needs review'}</b>, {fv['frames_with_problems']} of {fv['frames_in']} frames flagged. "
-                           "The plate finder did not catch every plate: in frame 0 the silver car's plate is still readable, and the "
-                           "verifier, which uses the same kind of detector, did not flag that frame either. A clean or partly clean "
-                           "verification is therefore not proof that nothing sensitive remains.", "body"))
-                self.add(img(fp["shot"], W * 0.5, 70 * mm), P("First pass, frame 0: the silver car's plate is not covered", "cap"))
-                self.add(P(f"<b>Second pass (examiner review).</b> The plate zone of each of the {fp['vehicles_added']} tracked vehicles "
-                           "is added as a region that follows the track (middle 70 % of the vehicle box width, lower 45 % of its height). "
-                           "This is a fixed geometric approximation, not a detection, so the copy still needs a visual check.", "body"))
+            self.wf_header("6. Redaction with verification, and an annotated exhibit",
+                           "A sign is masked with keyframes, faces are pixelated automatically and the audio is muted. The "
+                           "rendered copy is new linked evidence; the original is untouched. The verification decodes the output "
+                           "and checks every frame.")
             ver = v["verification"]
             self.add(kv([("Regions", E("; ".join(f"{r_['label']} ({r_['method']}, {r_['keyframes']} keyframes)" for r_ in v["regions"]))),
                          ("Frames", f"{ver['frames_in']} in, {ver['frames_out']} out (count ok: {ver['frame_count_ok']})"),
                          ("Flagged frames", f"{ver['frames_with_problems']} of {ver['frames_in']}. Examples: " + E("; ".join(
                              f"frame {n}: {pr['problem']} at x={pr['box'][0]:.0f}, y={pr['box'][1]:.0f}" if pr.get("box") else f"frame {n}: {pr['problem']}"
                              for n, prs in v["flagged_examples"].items() for pr in prs))),
-                         ("Tracking gaps", str(len(ver["tracking_gaps"]))), ("Audio", E(ver["audio"]["detail"])),
+                         ("Audio", E(ver["audio"]["detail"])),
                          ("Overall", f"<b>{'passed' if ver['ok'] else 'needs review'}</b> — {E(ver['note'])}"),
                          ("Original", f"still verifies: {v['original_still_verifies']}")]))
-            if fp:
-                self.add(P("After the second pass the silver car's plate is covered in every frame. The frames still flagged were "
-                           "checked by eye: the plate finder reports road markings and already-pixelated blocks as possible plates. "
-                           "The verifier reports these instead of hiding them, so the copy stays marked 'needs review' until a person "
-                           "has looked.", "body"))
             for b, a in v["shots"]:
-                self.add(pair(b, a, "Original frame", "Redacted copy (second pass)", max_h=70 * mm))
+                self.add(pair(b, a, "Original frame", "Redacted copy", max_h=70 * mm))
             self.add(img(v["exhibit"], W * 0.6, 80 * mm), P("Annotated exhibit (burnt into a derivative PNG with a caption bar)", "cap"))
         if "error" not in w.get("batch", {"error": 1}):
             v = w["batch"]
-            self.wf_header("9. Batch conversion of a recorder export",
+            self.wf_header("7. Batch conversion of a recorder export",
                            "A folder as it might come from a DVR: Dahua DAV, Xiongmai and HiSilicon streams (synthetic, built from "
                            "a known H.264 stream), a duplicate, a phone MP4, a self-playing .exe, a damaged file and a text file.")
             rows = [["Input", "Detected", "Status", "Method", "Output (frames)", "Check"]]
@@ -508,7 +444,7 @@ class Doc:
                          ("Manifest", f"sha256 {v['manifest_sha256'][:24]}…; sidecar matches: {v['manifest_sidecar_ok']}; CSV rows {v['csv_rows']}")]))
         if "error" not in w.get("cli", {"error": 1}):
             v = w["cli"]
-            self.wf_header("10. Command line: encrypted backup and verified restore",
+            self.wf_header("8. Command line: encrypted backup and verified restore",
                            "Exit codes: 0 success, 1 partial, 2 usage error, 3 failure.")
             self.add(kv([("Backup (AES-256-GCM)", f"exit {v['backup_exit']}, {v['backup_bytes']:,} bytes, sha256 {v['backup_sha256'][:16]}…"),
                          ("Overwrite attempt", f"exit {v['overwrite_refused_exit']} (refused)"),
@@ -517,15 +453,14 @@ class Doc:
                          ("Verify restored copy", f"exit {v['verify_restored_exit']}")]))
         if "error" not in w.get("profiles", {"error": 1}):
             v = w["profiles"]
-            self.wf_header("11. Hardware profiles",
+            self.wf_header("9. Hardware profiles",
                            f"This computer: <b>{E(v['this_machine']['name'])}</b> ({E(v['this_machine']['reason'])}). The profile "
-                           "sets only how much work heavy jobs do (model size, frame sampling, parallel conversions, plate "
-                           "upscaling) and is recorded with each run. Filter defaults are the same on every computer, so a "
+                           "sets only how many conversions a batch runs in parallel. Filter defaults are the same on every computer, so a "
                            "chain gives the same result everywhere. FORENSIC_PROFILE overrides the choice.")
-            rows = [["Profile", "Detector", "Every n frames", "Max frames", "Parallel conversions", "Plate upscale"]]
+            rows = [["Profile", "Parallel conversions", "For"]]
             for name, p in v["profiles"].items():
-                rows.append([name, p["detector"], str(p["frame_step"]), str(p["max_frames"]), str(p["batch_workers"]), str(p["plate_upscale"])])
-            self.add(grid(rows, [20 * mm, 36 * mm, 24 * mm, 22 * mm, 34 * mm, W - 136 * mm]))
+                rows.append([name, str(p["batch_workers"]), p["description"]])
+            self.add(grid(rows, [24 * mm, 36 * mm, W - 60 * mm]))
         self.add(PageBreak())
 
     def closing(self):
@@ -537,7 +472,6 @@ class Doc:
             "(CLAHE, false colour, edge views) are meant to reveal, not restore, and are not judged by them.",
             "Generative AI steps (learned super-resolution) are illustrative only: exports are watermarked and need a "
             "written justification; this report shows one scoring below plain resizing.",
-            "Plate OCR reads clear plates; small or blurred real plates are not read reliably and go to human review.",
             "Detectors used for automatic redaction and its verification can miss small or turned faces; the verification "
             "lists what it checked and a person must review a redacted copy before release.",
             "Three geometric analyses (shadows, reflections, perspective) need examiner-marked points and were not run "

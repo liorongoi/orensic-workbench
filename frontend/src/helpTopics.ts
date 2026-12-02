@@ -235,10 +235,10 @@ export const HELP_TOPICS = {
     what: "Extracts clips and frames, finds scene changes and repeated frames, compares items and puts several cameras on one timeline.",
     guide: manual("13-video-and-synchronisation"),
   },
-  "tab-intel": {
-    title: "Detect & redact",
-    what: "Finds and tracks objects, reads number plates for your review, and makes redacted copies for disclosure. Everything runs on this computer.",
-    guide: manual("14-detection-plates-and-redaction"),
+  "tab-redact": {
+    title: "Redact",
+    what: "Makes redacted copies for disclosure, with faces and the areas you mark obscured. Everything runs on this computer.",
+    guide: manual("14-redaction"),
   },
   "tab-case": {
     title: "Case",
@@ -482,51 +482,21 @@ export const HELP_TOPICS = {
     guide: manual("132-synchronising-cameras"),
   },
 
-  // Detect & redact ----------------------------------------------------------------------------------------
-  detect: {
-    title: "Detect and track objects",
-    what: "Finds objects such as cars and people, joins them into tracks on video, and optionally reads number plates.",
-    steps: [
-      "Type the classes to find (for example car,person) and the minimum score. Every n frame(s) sets how often to look (0 uses the hardware profile).", "Tick read plates if you want number plates read, and choose the country format.",
-      "Click Run detection. It can take a while on long video.",
-      "Click Show boxes at frame to draw the detections on the current frame.",
-    ],
-    tips: ["The line above shows the hardware profile, which decides the detector size and how many frames are examined."],
-    guide: manual("141-detecting-and-tracking-objects"),
-  },
-  tracks: {
-    title: "Tracks",
-    what: "Detections joined from frame to frame. A track number only means the boxes overlapped; it does not prove it is the same object.",
-    steps: [
-      "Check each track and mark it ✓ (confirmed) or ✕ (rejected).",
-      "▦ adds a redaction region that follows the track; ▭ covers only a vehicle's plate zone.",
-      "⤓ CSV exports the tracks.",
-    ],
-    guide: manual("141-detecting-and-tracking-objects"),
-  },
-  plates: {
-    title: "Plate review queue",
-    what: "Every plate the machine read, with the rectified plate image, its best reading, confidence and alternatives. Nothing counts until you act on it.",
-    steps: [
-      "Tick show every item in the case to review plates from every item, not only this one.", "Click Confirm if the reading is right.",
-      "If it is wrong, type the right text and click Correct (the machine reading is kept in the record).",
-      "Click Reject if the plate cannot be read.",
-      "Search plates with * (any characters) and ? (one character), for example 12*67, and click Find.",
-    ],
-    tips: ["Small or blurred plates are often misread by the machine: read them yourself or reject them."],
-    guide: manual("142-reviewing-plate-readings"),
-  },
+  // Redact ----------------------------------------------------------------------------------------
   redaction: {
     title: "Redaction",
-    what: "Makes a new, linked copy with faces, plates or areas obscured, then checks every frame of it.",
+    what: "Makes a new, linked copy with faces or the areas you mark obscured, then checks every frame of it. The original is never changed.",
     steps: [
-      "Add regions: set x, y, w, h and click + Box to hold a rectangle from the current frame; ▦ and ▭ on a track follow it. Tick faces (auto) and plates (auto) to find them on every frame.",
-      "Choose the method (pixelate, blur or solid) and, for video, what to do with the audio.",
+      "Add regions: set x, y, w, h and click + Box to hold a rectangle from the current frame. Tick faces (auto) to find and cover faces on every frame.",
+      "Choose the method (pixelate, blur or solid) and, for video, what to do with the audio (keep, mute or remove).",
       "Click Preview frame to see the current frame redacted.",
       "Click Render redacted copy.",
     ],
-    tips: ["The check reports problems; it does not prove the copy is safe. Always play the redacted copy through before release."],
-    guide: manual("143-redacting-a-video-or-image"),
+    tips: [
+      "The check reports problems; it does not prove the copy is safe. The face detector misses small or turned faces, and plates and signs are covered only by the boxes you draw.",
+      "Always play the redacted copy through before release.",
+    ],
+    guide: manual("14-redaction"),
   },
 
   // Case tab ---------------------------------------------------------------------------------------------

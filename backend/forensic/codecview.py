@@ -90,6 +90,8 @@ RAW_FORMATS = {"mpeg1video": "mpeg1video", "mpeg2video": "mpeg2video", "mpeg4": 
 RESTART_BYTES = 4 << 20
 # Packets read past the last frame wanted: more than any decoder holds back for reordering (H.264 at most 16).
 REORDER_MARGIN = 32
+# The decoder logs of the last few attempts that lost part of a grid, kept so a failure can be traced.
+TORN_LOGS: deque[str] = deque(maxlen=3)
 
 
 def blocks(path: Path, settings: Settings, start: int, count: int, width: int, height: int) -> dict[int, dict]:
@@ -106,7 +108,11 @@ def blocks(path: Path, settings: Settings, start: int, count: int, width: int, h
     whole = {mbh, mbh // 2, (mbh + 1) // 2}  # field-coded pictures report half the rows
     out: dict[int, dict] = {}
     for _ in range(BLOCK_ATTEMPTS):
-        got = _decode_blocks(path, settings, start, count, width)
+        log: list[str] = []
+        got = _decode_blocks(path, settings, start, count, width, log)
+        torn = sorted(k for k, v in got.items() if v["kinds"].shape[0] not in whole)
+        if torn:
+            TORN_LOGS.append(f"frames {torn}:\n" + "".join(log))
         for k, v in got.items():
             if k not in out or out[k]["kinds"].shape[0] not in whole:
                 out[k] = v
@@ -165,7 +171,9 @@ def _held_back_frames(path: Path, settings: Settings, start: int, count: int, wi
     return got
 
 
-def _decode_blocks(path: Path, settings: Settings, start: int, count: int, width: int) -> dict[int, dict]:
+def _decode_blocks(
+    path: Path, settings: Settings, start: int, count: int, width: int, log: list[str] | None = None
+) -> dict[int, dict]:
     mbw = (width + MB - 1) // MB
     # The grid is read from ffprobe, not ffmpeg. Since FFmpeg 7 the ffmpeg tool runs its demuxer, decoder,
     # filters and muxer in separate threads, all logging to the same stderr, and when the run stops (at the frame
@@ -202,6 +210,8 @@ def _decode_blocks(path: Path, settings: Settings, start: int, count: int, width
     try:
         for raw in proc.stderr:
             line = raw.decode("latin-1")
+            if log is not None:
+                log.append(line)
             m = re.search(r"New frame, type: (\w)", line)
             if m:
                 close()
