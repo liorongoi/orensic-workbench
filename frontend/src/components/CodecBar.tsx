@@ -1,4 +1,5 @@
 import type { CodecInfo, CodecLayer, CodecSettings } from "../types";
+import { HelpTip } from "./HelpTip";
 
 export const CODEC_VIEW_CODECS = ["h264", "mpeg2video", "mpeg1video", "mpeg4", "h263", "h263p", "msmpeg4v1", "msmpeg4v2", "msmpeg4v3"];
 
@@ -37,6 +38,7 @@ export function CodecBar({ settings, info, error, onChange, onClose }: Props) {
       <button className={settings.grid ? "active" : ""} onClick={() => set({ grid: !settings.grid })} title="16×16 macroblock grid">
         Grid
       </button>
+      <HelpTip topic="macroblocks" />
       {error ? (
         <span className="bad small">{error}</span>
       ) : info ? (

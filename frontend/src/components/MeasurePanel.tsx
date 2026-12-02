@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Chain, Evidence, MeasureMethod, Measurement } from "../types";
+import { HelpTip } from "./HelpTip";
+import { measureHelp } from "../helpTopics";
 
 export type PointFields = Record<string, number[][]>;
 
@@ -122,6 +124,7 @@ export function MeasurePanel(props: Props) {
             </option>
           ))}
         </select>
+        {spec && <HelpTip content={measureHelp(kind, spec, fields)} />}
       </div>
       {spec && <p className="small">{spec.description}</p>}
       {chain && (
@@ -239,7 +242,7 @@ export function MeasurePanel(props: Props) {
         </details>
       )}
 
-      <h3>Results</h3>
+      <h3>Results <HelpTip topic="measureResults" /></h3>
       {mine.length === 0 && <p className="muted small">No measurements on this item yet.</p>}
       {mine.map((m) => (
         <div key={m.id} className="result measure-result">

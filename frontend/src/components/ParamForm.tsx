@@ -1,5 +1,6 @@
 import { isBoxParam } from "../crop";
 import type { ParamSchema } from "../types";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   params: ParamSchema[];
@@ -22,7 +23,7 @@ export function ParamForm({ params, values, onChange, onPick, picking, disabled,
           <label key={p.name} className="param" title={p.help}>
             <span className="param-label">
               {p.label}
-              {p.help && <span className="help-dot"> ⓘ</span>}
+              <HelpTip label={p.label} content={{ title: p.label, what: p.help || undefined, steps: paramSteps(p) }} />
             </span>
             {renderInput(p, v, onChange, onPick, picking === p.name, disabled)}
           </label>
@@ -30,6 +31,31 @@ export function ParamForm({ params, values, onChange, onPick, picking, disabled,
       })}
     </div>
   );
+}
+
+/** How to set a parameter, by its kind of control. */
+function paramSteps(p: ParamSchema): string[] {
+  switch (p.type) {
+    case "float":
+    case "int":
+      return [
+        `Drag the slider or type a number${p.min !== undefined && p.max !== undefined ? ` from ${p.min} to ${p.max}` : ""}.`,
+        "The preview updates as you change it; a slider drag counts as one edit for undo.",
+      ];
+    case "bool":
+      return ["Tick the box to turn it on, untick to turn it off."];
+    case "choice":
+      return [`Choose one of: ${(p.choices ?? []).map((c) => c.replace(/_/g, " ")).join(", ")}.`];
+    case "points":
+      return isBoxParam(p)
+        ? ["Click Mark area, then drag a box on the image. Esc cancels.", "Mark again to replace it."]
+        : [
+            `Click Pick on image, then click on the viewer${p.count ? ` (${p.count} points; picking stops by itself)` : "; press Esc when done"}.`,
+            "Clear removes the points.",
+          ];
+    default:
+      return ["Type the value."];
+  }
 }
 
 function renderInput(

@@ -31,6 +31,7 @@ import { FrameStrip } from "./FrameStrip";
 import { MEASURE_FIELDS, MeasurePanel, type PointFields } from "./MeasurePanel";
 import { PlannerPanel } from "./PlannerPanel";
 import { Viewer, type Overlay } from "./Viewer";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   caseId: string;
@@ -1024,10 +1025,12 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
         >
           <div className="panel-title">
             Evidence <span className="count">{evidence.length || ""}</span>
+            <HelpTip topic="evidence" />
             <span className="spacer" />
             <button onClick={runTriage} className="small-btn" disabled={triageBusy || !evidence.length} title="Smart Report on every item: where to look first">
               {triageBusy ? "Triage…" : "Triage"}
             </button>
+            <HelpTip topic="triage" />
             <button onClick={chooseEvidence} className="primary small-btn" title="Add images or video (Ctrl+O, or drop files here)">
               + Add
             </button>
@@ -1088,6 +1091,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               <a className="button" href={urls.original(ev.id)} download title="Download the original file">
                 ⤓ Original
               </a>
+              <HelpTip topic="evidenceActions" />
             </div>
           )}
           {ev && catalogue && !ev.derived_from && (ev.media_type === "container" || PROPRIETARY.has(ev.probe.identified?.family ?? "") || ["h264", "hevc"].includes(ev.probe.format ?? "")) && (
@@ -1108,6 +1112,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               <button className="link small" onClick={() => setShowRemoved((v) => !v)}>
                 {showRemoved ? "Hide" : "Show"} removed ({removed.length})
               </button>
+              <HelpTip topic="removedEvidence" />
               {showRemoved && (
                 <ul className="removed-list">
                   {removed.map((r) => (
@@ -1172,9 +1177,11 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
                     ▦ MB
                   </button>
                 )}
+                {codecOk && <HelpTip topic="macroblocks" />}
                 <button className={crop ? "active" : ""} onClick={() => startCrop(null)} title="Crop: drag a box on the image (C)">
                   ⛶ Crop
                 </button>
+                <HelpTip topic="crop" />
                 {framing && view.kind === "chain" && !crop && (
                   <button className={showFull ? "active" : ""} onClick={() => setFullImage((f) => !f)} title="Show the whole image, then click again to go back to the cropped area (G)">
                     {showFull ? "↩ Back to crop" : "⤢ Full image"}
@@ -1222,6 +1229,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               {TAB_LABEL[t]}
             </button>
           ))}
+          <HelpTip topic={`tab-${tab}`} label={TAB_LABEL[tab]} />
           <button className="icon tab-swap" onClick={() => setToolsLeft((v) => !v)}
             title={toolsLeft ? "Move the tools panel to the right" : "Move the tools panel to the left"}>
             ⇄
@@ -1250,6 +1258,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
                 <button className="icon" onClick={() => chain && setConfirm({ kind: "chain", id: chain.id, reason: "" })} disabled={!chain} title="Remove this chain">
                   🗑
                 </button>
+                <HelpTip topic="chains" />
               </div>
               {evRemovedChains.length > 0 && (
                 <div className="removed-chains">

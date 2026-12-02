@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { auth, type Account, type Member } from "../api";
 import type { User } from "../types";
 import logo from "../assets/lucida.svg";
+import { HelpTip } from "./HelpTip";
 
 /** Sign-in page for a shared server (FORENSIC_AUTH=accounts). With no accounts yet, it creates the first administrator. */
 export function SignIn({ needsSetup, onSignedIn }: { needsSetup: boolean; onSignedIn: (u: User) => void }) {
@@ -107,7 +108,7 @@ function UsersDialog({ me, onClose }: { me: User; onClose: () => void }) {
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-title">
-          Users
+          Users <HelpTip topic="users" />
           <span className="spacer" />
           <button className="link" onClick={onClose}>✕</button>
         </div>

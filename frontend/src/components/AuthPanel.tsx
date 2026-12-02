@@ -3,6 +3,8 @@ import { api, urls } from "../api";
 import type { AnalysisRun, AnalysisSchema, CameraReference, Evidence, Triage } from "../types";
 import { ParamForm } from "./ParamForm";
 import { ReferencePanel } from "./ReferencePanel";
+import { HelpTip } from "./HelpTip";
+import { analysisHelp } from "../helpTopics";
 
 interface Props {
   caseId: string;
@@ -61,7 +63,7 @@ function TriageBox({ evidence, triage, onTriage }: { evidence: Evidence; triage:
     <div className={`triage-box ${triage?.level ?? ""}`}>
       <div className="detector-head">
         <span className={`light ${triage?.level ?? "none"}`} />
-        <b>Smart Report</b>
+        <b>Smart Report</b> <HelpTip topic="smartReport" />
         <span className="spacer" />
         <button
           disabled={busy}
@@ -141,6 +143,7 @@ export function AuthPanel(props: Props) {
     <div className="auth-panel">
       <TriageBox evidence={evidence} triage={triage} onTriage={onTriage} />
       <div className="detectors">
+        <div className="detectors-head muted small">Analyses <HelpTip topic="analyses" /></div>
         {stages.map(([stage, list]) => {
           const flagged = list.some((a) => verdict(latest[a.id]) === "red");
           const ran = list.filter((a) => latest[a.id]).length;
@@ -162,7 +165,7 @@ export function AuthPanel(props: Props) {
                 {a.ai && <span className="badge ai" title="Uses a learned model; flagged AI-assisted in the report">AI</span>}
                 {latest[a.id] && <div className="small verdict-line">{latest[a.id].result.summary}</div>}
               </div>
-              
+              <HelpTip content={analysisHelp(a)} />
               {a.params.length > 0 && !a.unavailable && (
                 <button className={`icon${open === a.id ? " active" : ""}`} onClick={(e) => { e.stopPropagation(); setOpen(open === a.id ? null : a.id); }} title="Settings">
                   ⚙
@@ -218,7 +221,7 @@ export function AuthPanel(props: Props) {
       {error && <p className="error">{error}</p>}
       {evidence.media_type === "image" && <ReferencePanel caseId={caseId} evidence={allEvidence} references={references} onCreated={onReference} />}
 
-      <h3>History</h3>
+      <h3>History <HelpTip topic="history" /></h3>
       {mine.length === 0 && <p className="muted small">No analyses run on this item yet.</p>}
       {mine.map((r) => {
         const spec = byId[r.name];

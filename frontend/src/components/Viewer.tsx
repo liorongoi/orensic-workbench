@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { keyOf, onCommand, type Command } from "../desktop";
+import { HelpTip } from "./HelpTip";
 
 /** Screen pixels per CSS pixel: 1.5 on a 4K monitor at 150 % Windows scaling. */
 const dpr = () => window.devicePixelRatio || 1;
@@ -523,6 +524,7 @@ export function Viewer({ src, overlays, compareSrc, compareLabel = "Original", l
         {tools}
         <button onClick={fit} title="Fit (F)">Fit</button>
         <button onClick={oneToOne} title="Actual pixels: one image pixel per screen pixel (1)">1:1</button>
+        <HelpTip topic="viewer" />
         {compareSrc && (
           <span className="seg" title={`Compare with the ${compareLabel.toLowerCase()} · hold B to peek`}>
             <button className={active === "swipe" ? "active" : ""} disabled={!canCompare} onClick={() => pickMode("swipe")} title="Swipe: drag the divider">
@@ -538,6 +540,9 @@ export function Viewer({ src, overlays, compareSrc, compareLabel = "Original", l
               Opacity
             </button>
           </span>
+        )}
+        {compareSrc && (
+          <HelpTip topic="compare" />
         )}
       </div>
       <div
