@@ -63,7 +63,9 @@ installer also carries its own Firefox ESR, with updates and telemetry turned of
 **Lucida in Firefox** shortcut. It starts Lucida and opens it in that Firefox, with a profile
 under `<case data>\firefox-profile`. When the Firefox window closes, Lucida stops. Its
 messages go to `<case data>\logs\firefox-<date>.txt`. With the lab-network option, start
-Lucida with the Lucida shortcut first.
+Lucida with the Lucida shortcut first. The lasting fix is a current NVIDIA driver (it needs an
+administrator): after the driver was updated on such a PC, Chrome and the Lucida window worked
+again.
 
 A summary page shows every choice before anything is installed. The last page offers to run
 the acceptance self-test and to start Lucida straight away.
