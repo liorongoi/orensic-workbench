@@ -123,8 +123,15 @@ The case list is the first page. When you open a case the screen has four parts:
 To make room for the image, hide a side panel with **‹** or **›** at its top corner. A thin bar
 stays at the edge; click it to bring the panel back. Lucida remembers which panels you hid.
 
-Many buttons are icons or short words. Hover any button to see what it does, and hover the **ⓘ**
-marks for explanations.
+Many buttons are icons or short words. Hover any button to see what it does.
+
+**Help icons.** Every function has a small **?** next to it: each panel and section, each tab,
+the viewer's tools, each filter in the **+ Add filter** list and each of its settings, each
+analysis, each measurement method, and the frame strip. Click **?** (or focus it with **Tab** and
+press **Enter**) to open a card that says what the function does and how to operate it, step by
+step, with its settings and cautions. **Read more** at the bottom of the card opens the section of
+this manual (or of the algorithm guide) that covers it in full. **Esc**, **✕** or a click elsewhere
+closes the card.
 
 ---
 
@@ -366,8 +373,9 @@ rendered output hash.
    or a box on the image (Crop, Perspective correction, Stabilise and others), the viewer goes
    straight into drawing mode for it (see 7.3 and 7.5).
 3. Below the step list, set its parameters. Numbers have a slider and a box; choices have a
-   drop-down. The preview updates as you change them. Click the filter's name (**ⓘ**) above the
-   parameters to read its description and reference; hover a parameter's **ⓘ** for its help.
+   drop-down. The preview updates as you change them. Click **?** next to the filter's name above the
+   parameters to read its description, how to use it and its reference; click a parameter's **?**
+   for its help.
 4. Each step in the list has:
    - a **checkbox** to switch it off and on without removing it;
    - **↑** and **↓** to move it;
@@ -791,7 +799,7 @@ The **Audit** tab shows:
 
 - **The hash chain status**: "✓ Log intact · n entries" or, if the log has been altered,
   "Hash chain BROKEN at entry n".
-- **Independent review** (hover **ⓘ** for what it checks): click **Run reviewer** (or **Review again**). The reviewer re-hashes the
+- **Independent review** (click **?** for what it checks): click **Run reviewer** (or **Review again**). The reviewer re-hashes the
   originals, checks the audit log, re-runs every rendered chain twice from the originals, re-runs
   analyses and measurements and compares hashes, checks the AI model files, and flags generative,
   unjustified or unaccepted steps. It reports **PASS**, **WARN** (points the report must explain)

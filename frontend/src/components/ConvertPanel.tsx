@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Evidence } from "../types";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   evidence: Evidence;
@@ -24,7 +25,7 @@ export function ConvertPanel({ evidence, methods, onConverted }: Props) {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="convert-panel">
-      <div className="panel-title">Recorder export</div>
+      <div className="panel-title">Recorder export <HelpTip topic="recorderExport" /></div>
       <p className="small">
         {ident?.label ? <>Identified as <b>{ident.label}</b></> : "Container not identified"}
         {ident?.elementary_codec && <> · carries {ident.elementary_codec.toUpperCase()} video</>}.
@@ -74,7 +75,7 @@ export function RecorderTimingPanel({ evidence }: { evidence: Evidence }) {
   if (!t) return null;
   return (
     <div className="convert-panel">
-      <div className="panel-title">Recorder timing</div>
+      <div className="panel-title">Recorder timing <HelpTip topic="recorderTiming" /></div>
       <p className="small">
         {t.frames} frames ({t.key_frames} key) over {t.duration_s} s, {t.measured_frame_rate ?? "?"} fps measured
         {t.recorder_frame_rate ? <> ({t.recorder_frame_rate} fps written by the recorder)</> : null}.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AuditEntry, Review } from "../types";
+import { HelpTip } from "./HelpTip";
 
 export function AuditPanel({ caseId, refreshKey, onChanged }: { caseId: string; refreshKey: number; onChanged?: () => void }) {
   const [data, setData] = useState<{ verification: { ok: boolean; entries: number; broken_at: number | null }; entries: AuditEntry[] } | null>(null);
@@ -40,12 +41,14 @@ export function AuditPanel({ caseId, refreshKey, onChanged }: { caseId: string; 
         {data.verification.ok
           ? `✓ Log intact · ${data.verification.entries} entries`
           : `Hash chain BROKEN at entry ${data.verification.broken_at}. The log has been altered.`}
+        <HelpTip topic="auditLog" />
       </p>
       <div className={`review-box ${review?.level ?? ""}`}>
         <div className="row">
           <b title="The reviewer agent re-hashes the originals, checks this log, re-runs every rendered chain twice from the originals, re-runs analyses and measurements and compares hashes, checks model weights, and flags generative, unjustified or unaccepted steps. It changes nothing but its own logged review.">
-            Independent review ⓘ
+            Independent review
           </b>
+          <HelpTip topic="review" />
           <span className="spacer" />
           <button className="primary" onClick={runReview} disabled={reviewing}>
             {reviewing ? "Reviewing…" : review ? "Review again" : "Run reviewer"}
@@ -90,6 +93,7 @@ export function AuditPanel({ caseId, refreshKey, onChanged }: { caseId: string; 
       >
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a case note" />
         <button>Add</button>
+        <HelpTip topic="notes" />
       </form>
       <ol className="audit-list" reversed>
         {data.entries

@@ -3,6 +3,8 @@ import type { Chain, ChainNode, FilterSchema, Graph, ParamSchema, StepInfo } fro
 import { urls } from "../api";
 import { ParamForm } from "./ParamForm";
 import { paramShown } from "../crop";
+import { HelpTip } from "./HelpTip";
+import { filterHelp } from "../helpTopics";
 
 const MIN_JUSTIFICATION = 20;
 
@@ -155,6 +157,7 @@ export function ChainEditor(props: Props) {
         >
           {dirty ? "Unsaved changes" : chain.output_hash ? "Rendered" : "Saved, not rendered"}
         </span>
+        <HelpTip topic="chainSteps" />
         <span className="spacer" />
         <button className="icon" onClick={props.onUndo} disabled={!props.canUndo} title="Undo (Ctrl+Z)">↶</button>
         <button className="icon" onClick={props.onRedo} disabled={!props.canRedo} title="Redo (Ctrl+Y)">↷</button>
@@ -163,6 +166,7 @@ export function ChainEditor(props: Props) {
       {pending.length > 0 && (
         <div className="proposal-banner" title="Agent-proposed steps are left out of findings until an examiner accepts them.">
           <span>{pending.length} proposed step(s)</span>
+          <HelpTip topic="proposals" />
           <span className="spacer" />
           <button className="primary" onClick={props.onAccept} disabled={dirty || busy}>
             Accept
@@ -177,6 +181,7 @@ export function ChainEditor(props: Props) {
         >
           <b>Illustrative only</b> · {generative.length} generative step(s)
           {unjustified.length > 0 && ` · ${unjustified.length} need a justification`}
+          <HelpTip topic="generative" />
         </div>
       )}
 
@@ -227,6 +232,7 @@ export function ChainEditor(props: Props) {
 
       <div className="add-filter">
         <button className={adding ? "" : "primary"} onClick={() => setAdding((a) => !a)}>{adding ? "Close" : "+ Add filter"}</button>
+        <HelpTip topic="addFilter" />
         {adding && (
           <div className="filter-menu">
             <input
@@ -248,8 +254,8 @@ export function ChainEditor(props: Props) {
               <div key={cat} className="filter-cat">
                 <div className="filter-cat-name">{cat}</div>
                 {fs.map((f) => (
+                  <span key={f.id} className="filter-chip">
                   <button
-                    key={f.id}
                     className="filter-item"
                     title={`${f.description}${f.input_kind === "stack" && !isVideo ? "\n(needs a video)" : ""}`}
                     disabled={f.input_kind === "stack" && !isVideo}
@@ -258,6 +264,8 @@ export function ChainEditor(props: Props) {
                     {f.name}
                     {f.generative && <span className="badge bad">generative</span>}
                   </button>
+                  <HelpTip content={filterHelp(f)} />
+                  </span>
                 ))}
               </div>
             ))}
@@ -269,7 +277,8 @@ export function ChainEditor(props: Props) {
         <div className="node-detail">
           <details className="node-info">
             <summary>
-              <b>{selFilter.name}</b> <span className="muted small">v{selFilter.version} ⓘ</span>
+              <b>{selFilter.name}</b> <span className="muted small">v{selFilter.version}</span>
+              <HelpTip content={filterHelp(selFilter)} />
             </summary>
             <p className="small">{selFilter.description}</p>
             <p className="muted small">Reference: {selFilter.reference}</p>
@@ -289,12 +298,12 @@ export function ChainEditor(props: Props) {
             shown={(n) => paramShown(sel.filter, n, Object.fromEntries(selFilter.params.map((p) => [p.name, sel.params[p.name] ?? p.default])))}
           />
           <label className="param">
-            <span className="param-label">Note</span>
+            <span className="param-label">Note <HelpTip topic="stepNote" /></span>
             <input type="text" value={sel.note ?? ""} placeholder="Why this step (goes in the report)" onChange={(e) => setNode(sel.id, { note: e.target.value || undefined })} />
           </label>
           {selFilter.generative && (
             <label className="param justification">
-              <span className="param-label">Justification (required)</span>
+              <span className="param-label">Justification (required) <HelpTip topic="justification" /></span>
               <textarea
                 rows={3}
                 value={sel.justification ?? ""}
@@ -330,6 +339,7 @@ export function ChainEditor(props: Props) {
         >
           Export PNG
         </a>
+        <HelpTip topic="renderVerifyExport" />
       </div>
       {status && <p className={`status ${status.kind}`}>{status.text}</p>}
     </div>

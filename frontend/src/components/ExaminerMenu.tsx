@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { User } from "../types";
+import { HelpTip } from "./HelpTip";
 
 /** The examiner's name at the top right; every action is recorded under it. Click to change it. */
 export function ExaminerMenu({ me, onRenamed }: { me: User; onRenamed: (u: User) => void }) {
@@ -36,7 +37,7 @@ export function ExaminerMenu({ me, onRenamed }: { me: User; onRenamed: (u: User)
         <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div className="modal">
             <div className="panel-title">
-              Examiner name
+              Examiner name <HelpTip topic="examiner" />
               <span className="spacer" />
               <button className="link" onClick={() => setOpen(false)}>✕</button>
             </div>

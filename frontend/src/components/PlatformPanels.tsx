@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { auth, http, urls, type AuthStatus } from "../api";
 import { CaseMembers } from "./SignIn";
 import type { Evidence } from "../types";
+import { HelpTip } from "./HelpTip";
+import type { HelpTopicId } from "../helpTopics";
 
 /* Panels for the platform services: case management (custody, tags, bookmarks, search,
    retention, export), video operations and multi-camera sync, detection / plates / redaction,
@@ -44,10 +46,12 @@ function useRun() {
   return { busy, run, status };
 }
 
-function Section({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
+function Section({ title, help, children, open = false }: { title: string; help: HelpTopicId; children: ReactNode; open?: boolean }) {
   return (
     <details className="pp-section" open={open}>
-      <summary className="panel-title">{title}</summary>
+      <summary className="panel-title">
+        {title} <HelpTip topic={help} />
+      </summary>
       <div className="pp-body">{children}</div>
     </details>
   );
@@ -107,12 +111,12 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
   return (
     <div className="pp">
       {kase && (
-        <Section title="Case details" open>
+        <Section help="caseDetails" title="Case details" open>
           <CaseDetails kase={kase} onSave={(f) => run("Saving", () => http("POST", `/api/cases/${caseId}/details`, f), () => "Saved").then(after)} />
         </Section>
       )}
       {ev && (
-        <Section title={`Tags and bookmarks · ${ev.filename}`} open>
+        <Section help="tags" title={`Tags and bookmarks · ${ev.filename}`} open>
           <div className="row">
             <input value={tagText} placeholder="tags, comma separated" onChange={(e) => setTagText(e.target.value)} />
             <button disabled={!!busy} onClick={() => run("Saving tags", () => http("PUT", `/api/evidence/${ev.id}/tags`,
@@ -135,7 +139,7 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
           </ul>
         </Section>
       )}
-      <Section title={`Chain of custody${ev ? " · this item" : ""} (${evCustody.length})`}>
+      <Section help="custody" title={`Chain of custody${ev ? " · this item" : ""} (${evCustody.length})`}>
         <table className="pp-table">
           <tbody>
             {evCustody.map((c) => (
@@ -163,11 +167,11 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
         )}
       </Section>
       {authed?.mode === "accounts" && authed.user && (
-        <Section title="Who can open this case">
+        <Section help="members" title="Who can open this case">
           <CaseMembers caseId={caseId} me={authed.user} />
         </Section>
       )}
-      <Section title="Search all cases">
+      <Section help="search" title="Search all cases">
         <div className="row">
           <input value={q} placeholder="file name, hash, tag, bookmark, metadata…" onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && run("Searching", () => http<J>("GET", `/api/search?q=${encodeURIComponent(q)}`)).then((r) => r && setHits(r))} />
@@ -182,7 +186,7 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
           </ul>
         )}
       </Section>
-      <Section title="Duplicates">
+      <Section help="duplicates" title="Duplicates">
         <button onClick={() => run("Comparing", () => http<J>("GET", `/api/cases/${caseId}/duplicates`)).then((r) => r && setDups(r))}>Find duplicates</button>
         {dups && (
           <ul className="pp-list">
@@ -192,7 +196,7 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
           </ul>
         )}
       </Section>
-      <Section title="Export package">
+      <Section help="exportPackage" title="Export package">
         <div className="pp-form">
           <input placeholder="purpose (e.g. disclosure to defence)" value={exp.purpose} onChange={(e) => setExp({ ...exp, purpose: e.target.value })} />
           <input placeholder="recipient" value={exp.recipient} onChange={(e) => setExp({ ...exp, recipient: e.target.value })} />
@@ -212,7 +216,7 @@ export function CasePanel({ caseId, ev, frame, onChanged }: Common) {
         </ul>
       </Section>
       {kase && (
-        <Section title="Integrity, legal hold and retention">
+        <Section help="integrity" title="Integrity, legal hold and retention">
           <button onClick={() => run("Verifying every item", () => http<J>("POST", `/api/cases/${caseId}/verify`),
             (r) => (r.ok ? `All ${r.checked} item(s) match their hashes` : `${r.failed.length} item(s) FAILED verification`)).then(after)}>
             ✓ Verify all hashes
@@ -289,7 +293,7 @@ export function VideoPanel({ caseId, ev, evidence, frame, onEvidence, onChanged 
   return (
     <div className="pp">
       {isVideo && (
-        <Section title="Extract clip" open>
+        <Section help="clip" title="Extract clip" open>
           <div className="row">
             <label className="small">from <input type="number" min={0} max={n - 1} value={clip.start} onChange={(e) => setClip({ ...clip, start: +e.target.value })} /></label>
             <button className="link small" onClick={() => setClip({ ...clip, start: frame })}>= current</button>
@@ -318,7 +322,7 @@ export function VideoPanel({ caseId, ev, evidence, frame, onEvidence, onChanged 
         </Section>
       )}
       {isVideo && (
-        <Section title="Scene changes, repeated frames, contact sheet">
+        <Section help="scenes" title="Scene changes, repeated frames, contact sheet">
           <button onClick={() => run("Scanning", () => http<J>("GET", `/api/evidence/${ev.id}/temporal`)).then((r) => r && setTemporal(r))}>Scan</button>
           <button onClick={() => run("Making contact sheet", () => http<J>("POST", `/api/evidence/${ev.id}/contact-sheet`, { count: 12 })).then((r) => { if (r) { setSheet(r.png); onChanged(); } })}>Contact sheet</button>
           {temporal && (
@@ -330,7 +334,7 @@ export function VideoPanel({ caseId, ev, evidence, frame, onEvidence, onChanged 
           {sheet && <a href={urls.derived(sheet)} target="_blank" rel="noreferrer"><img className="pp-img" src={urls.derived(sheet)} alt="contact sheet" /></a>}
         </Section>
       )}
-      <Section title="Compare with another item">
+      <Section help="compareItems" title="Compare with another item">
         <div className="row">
           <select value={cmpWith} onChange={(e) => setCmpWith(e.target.value)}>
             <option value="">choose…</option>
@@ -347,7 +351,7 @@ export function VideoPanel({ caseId, ev, evidence, frame, onEvidence, onChanged 
         )}
       </Section>
       {isVideo && (
-        <Section title="Multi-camera synchronisation">
+        <Section help="sync" title="Multi-camera synchronisation">
           <p className="small">
             {sync?.current
               ? <>Synchronised by <b>{sync.current.method}</b>: {Math.abs(sync.current.offset_s) > 1e8 ? `starts ${new Date(sync.current.offset_s * 1000).toISOString().replace("T", " ").replace("Z", " UTC")}` : `offset ${sync.current.offset_s.toFixed(3)} s`}, drift {sync.current.drift_ppm} ppm, uncertainty ± {sync.current.uncertainty_s == null ? "unknown" : `${sync.current.uncertainty_s.toFixed(3)} s`}</>
@@ -476,7 +480,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
           Runs locally; nothing is sent to outside services.
         </p>
       )}
-      <Section title="Detect and track objects" open>
+      <Section help="detect" title="Detect and track objects" open>
         <input value={opts.classes} onChange={(e) => setOpts({ ...opts, classes: e.target.value })} title="classes" />
         <div className="row">
           <label className="small">min score <input type="number" min={0.05} max={0.99} step={0.05} value={opts.min_score} onChange={(e) => setOpts({ ...opts, min_score: +e.target.value })} /></label>
@@ -503,7 +507,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
         )}
       </Section>
       {tracks.length > 0 && (
-        <Section title={`Tracks (${tracks.length})`}>
+        <Section help="tracks" title={`Tracks (${tracks.length})`}>
           <table className="pp-table">
             <tbody>
               {tracks.map((t) => (
@@ -532,7 +536,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
           <a className="button" href={`/api/cases/${caseId}/tracks/export?fmt=csv&evidence_id=${ev.id}`} download>⤓ CSV</a>
         </Section>
       )}
-      <Section title={`Plate review queue (${shown.length}${allItems ? " in the case" : " on this item"})`} open={shown.length > 0}>
+      <Section help="plates" title={`Plate review queue (${shown.length}${allItems ? " in the case" : " on this item"})`} open={shown.length > 0}>
         <p className="muted small">Machine readings are candidates. A reading only counts once an examiner confirms or corrects it.</p>
         <label className="small"><input type="checkbox" checked={allItems} onChange={(e) => setAllItems(e.target.checked)} /> show every item in the case</label>
         {shown.slice(0, 30).map((p) => <PlateCard key={p.id} p={p} onDone={after} />)}
@@ -547,7 +551,7 @@ export function IntelPanel({ caseId, ev, frame, onEvidence, onChanged }: Common)
           </ul>
         )}
       </Section>
-      <Section title="Redaction">
+      <Section help="redaction" title="Redaction">
         <p className="muted small">Regions are kept as a document; the original is never changed. Rendering makes a new, linked copy and checks it.</p>
         <div className="row">
           {(["x", "y", "w", "h"] as const).map((k) => (
@@ -642,7 +646,7 @@ export function BatchPanel({ caseId }: { caseId: string }) {
   }, [open?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pp">
-      <Section title="Batch conversion" open>
+      <Section help="batch" title="Batch conversion" open>
         <p className="muted small">Converts every recorder file in a folder on this computer. Inputs are only read; outputs are never overwritten; a manifest with hashes is written to the output folder.</p>
         <input placeholder="input folder" value={f.input_dir} onChange={(e) => setF({ ...f, input_dir: e.target.value })} />
         <input placeholder="output folder (new or empty)" value={f.output_dir} onChange={(e) => setF({ ...f, output_dir: e.target.value })} />
@@ -667,7 +671,7 @@ export function BatchPanel({ caseId }: { caseId: string }) {
           </ul>
         )}
       </Section>
-      <Section title={`Batches (${batches.length})`} open={!!open}>
+      <Section help="batches" title={`Batches (${batches.length})`} open={!!open}>
         {batches.map((b) => (
           <div key={b.id} className="pp-batch">
             <button className="link" onClick={() => http<J>("GET", `/api/batches/${b.id}`).then(setOpen)}>{b.name}</button>

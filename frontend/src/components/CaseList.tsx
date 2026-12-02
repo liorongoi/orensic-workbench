@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, getExaminer } from "../api";
 import type { Case } from "../types";
+import { HelpTip } from "./HelpTip";
 
 export function CaseList({ onOpen }: { onOpen: (id: string) => void }) {
   const [cases, setCases] = useState<Case[] | null>(null);
@@ -24,7 +25,7 @@ export function CaseList({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="case-list">
-      <h1>Cases</h1>
+      <h1>Cases <HelpTip topic="cases" /></h1>
       <form className="new-case" onSubmit={create}>
         <input placeholder="New case name or reference" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="primary" disabled={!name.trim()}>Create case</button>
