@@ -294,7 +294,7 @@ class Casework:
                tag: str | None = None, limit: int = 100, offset: int = 0) -> dict:
         """Full-text search over case details, filenames, hashes, tags, bookmarks, recorder and
         metadata fields. `case_ids` limits the search to the cases the user may see; every search is
-        audited (searches over people and plates are sensitive)."""
+        audited (searches over case material are sensitive)."""
         q = query.strip()
         if len(q) < 2 and not tag:
             raise ValueError("search for at least two characters")

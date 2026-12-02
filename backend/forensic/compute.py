@@ -200,17 +200,12 @@ def describe() -> str:
 
 
 PROFILES = {
-    # Settings for heavy, sampling-based work (detection, tracking, plate reading, batch
-    # conversion). Classical filters are not affected: their results are bit-identical on any
-    # machine. Each run records the profile and the exact settings it used.
-    "light": {"detector": "detect.yolox_nano", "frame_step": 4, "max_frames": 1500, "batch_workers": 1,
-              "plate_upscale": 480, "description": "few cores, little RAM, no usable GPU"},
-    "standard": {"detector": "detect.yolox_tiny", "frame_step": 2, "max_frames": 6000, "batch_workers": 2,
-                 "plate_upscale": 640, "description": "a typical examiner workstation"},
-    "high": {"detector": "detect.yolox_s", "frame_step": 1, "max_frames": 20000, "batch_workers": 4,
-             "plate_upscale": 800, "description": "many cores and plenty of RAM, or a usable GPU"},
+    # Settings for heavy work that is split across processes (batch conversion). Classical filters
+    # are not affected: their results are bit-identical on any machine.
+    "light": {"batch_workers": 1, "description": "few cores, little RAM, no usable GPU"},
+    "standard": {"batch_workers": 2, "description": "a typical examiner workstation"},
+    "high": {"batch_workers": 4, "description": "many cores and plenty of RAM, or a usable GPU"},
 }
-
 
 def hardware_profile() -> dict:
     """Pick the profile for this computer from its cores, RAM and graphics card.

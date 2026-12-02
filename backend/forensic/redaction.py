@@ -7,9 +7,8 @@ redaction produces a new, linked evidence item and a verification report that ch
 - every frame is present (frame count in = out);
 - every redaction region is actually obscured in the *encoded* output on every frame it covers
   (solid masks are near-uniform; blur and pixelation remove most of the fine detail);
-- the face detector (and, when asked, the plate finder) run again on the output find nothing
-  that a region does not cover (possible misses);
-- tracking-based regions have no long stretches without a box (possible tracking loss);
+- the face detector run again on the output finds nothing that a region does not cover
+  (possible misses);
 - the audio is what was asked for (kept, muted to silence, or removed).
 
 The verification is a check, not a guarantee: detectors miss things. The report lists what was
@@ -23,7 +22,7 @@ import subprocess
 import tempfile
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterator
 
 import cv2
 import numpy as np
@@ -41,7 +40,6 @@ METHODS = ("blur", "pixelate", "solid")
 SHAPES = ("rect", "ellipse")
 AUDIO = ("keep", "mute", "remove")
 ANNOTATION_TYPES = ("text", "arrow", "line", "rect", "ellipse", "polygon", "circle")
-MAX_GAP_FRAMES = 12
 
 
 def interpolate(keyframes: list[dict], frame: int, hold: bool = False) -> list[float] | None:
@@ -95,12 +93,6 @@ def obscure(img: np.ndarray, box, method: str, shape: str = "rect", margin: floa
         region[:] = new
 
 
-def plate_zone(box: list[float]) -> list[float]:
-    """The part of a vehicle box [x, y, w, h] where its registration plate normally is."""
-    x, y, w, h = box
-    return [round(x + 0.15 * w, 1), round(y + 0.55 * h, 1), round(0.7 * w, 1), round(0.45 * h, 1)]
-
-
 def fine_detail_retained(src_gray: np.ndarray, out_gray: np.ndarray, sigma: float = 1.5) -> float:
     """Correlation (0-1) between the fine detail (high-pass: image minus a Gaussian blur of `sigma`)
     of the source region and of the output region. About 1 when the region is unchanged (even after
@@ -115,13 +107,42 @@ def fine_detail_retained(src_gray: np.ndarray, out_gray: np.ndarray, sigma: floa
 
 
 FINE_DETAIL_LIMIT = 0.3
-CHECK_PLATE_SCORE = 0.6
 
 
 def _detail(gray: np.ndarray) -> float:
     if gray.size < 16:
         return 0.0
     return float(cv2.Laplacian(gray.astype(np.float32), cv2.CV_32F).var())
+
+
+def frames(wb: "Workbench", evidence_id: str, start: int, end: int, step: int) -> Iterator[tuple[int, np.ndarray]]:
+    """Decoded BGR frames start, start+step, ... end, streamed (one frame in memory at a time)."""
+    row = wb._evidence_row(evidence_id)
+    if row["media_type"] == "image":
+        yield 0, cv2.cvtColor(media.to_uint8(wb.source_frame(evidence_id, 0)), cv2.COLOR_RGB2BGR)
+        return
+    if row["media_type"] != "video":
+        raise ValueError("convert this recorder export to a standard container first")
+    probe = json.loads(row["probe_json"])
+    w, h = probe["width"], probe["height"]
+    cmd = [wb.settings.ffmpeg, "-v", "error", "-nostdin", "-i", row["stored_path"], "-map", "0:v:0",
+           "-vf", f"select=between(n\\,{start}\\,{end})*not(mod(n-{start}\\,{step}))", "-fps_mode", "passthrough",
+           "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    size = w * h * 3
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        n = start
+        while n <= end:
+            buf = p.stdout.read(size)
+            if len(buf) < size:
+                break
+            yield n, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+            n += step
+    finally:
+        # Also runs when the caller stops early: never leave FFmpeg blocked on a full pipe.
+        p.kill()
+        p.stdout.close()
+        p.wait()
 
 
 class Redaction:
@@ -147,16 +168,15 @@ class Redaction:
                     if not 0 <= f <= last or len(b) != 4 or b[2] <= 0 or b[3] <= 0:
                         raise ValueError(f"region {i + 1}: keyframe boxes are [x, y, w, h] on frames 0-{last}")
                     kfs.append({"frame": f, "box": b})
-                track = r.get("track_id")
-                if not kfs and not track:
-                    raise ValueError(f"region {i + 1} needs at least one keyframe or a track")
+                if not kfs:
+                    raise ValueError(f"region {i + 1} needs at least one keyframe")
                 regions.append({"id": str(r.get("id") or f"r{i + 1}"), "label": str(r.get("label", ""))[:120],
                                 "method": method, "shape": shape, "keyframes": sorted(kfs, key=lambda k: k["frame"]),
-                                "track_id": track, "hold": bool(r.get("hold", False)),
+                                "hold": bool(r.get("hold", False)),
                                 "margin": float(r.get("margin", 0.1))})
             auto = doc.get("auto") or {}
             out = {"regions": regions, "audio": doc.get("audio", "keep"),
-                   "auto": {"faces": bool(auto.get("faces", False)), "plates": bool(auto.get("plates", False)),
+                   "auto": {"faces": bool(auto.get("faces", False)),
                             "min_score": float(auto.get("min_score", 0.6)), "method": auto.get("method", "pixelate"),
                             "margin": float(auto.get("margin", 0.25))}}
             if out["audio"] not in AUDIO:
@@ -216,26 +236,6 @@ class Redaction:
         q = "SELECT id FROM annotations WHERE case_id = ?" + (" AND evidence_id = ?" if evidence_id else "") + " ORDER BY created_at"
         return [self.get(r["id"]) for r in self.db.all(q, (case_id, evidence_id) if evidence_id else (case_id,))]
 
-    def track_regions(self, evidence_id: str, track_ids: list[str], method: str = "pixelate", part: str = "whole") -> list[dict]:
-        """Redaction regions that follow tracked objects (one keyframe per tracked box).
-
-        part="plate_zone" covers only the band of a vehicle box where a registration plate normally sits
-        (middle 70 % of the width, lower 45 % of the height). It is a fixed geometric approximation, not a
-        plate detection: the examiner must check the redacted copy, for example when a car is seen side-on.
-        """
-        if part not in ("whole", "plate_zone"):
-            raise ValueError("part must be whole or plate_zone")
-        out = []
-        for tid in track_ids:
-            t = self.wb.intel.get_track(tid)
-            if t["evidence_id"] != evidence_id:
-                raise ValueError("that track is in another recording")
-            boxes = [{"frame": b["frame"], "box": b["box"] if part == "whole" else plate_zone(b["box"])} for b in t["boxes"]]
-            label = f"{t['cls']} #{t['number']}" + (" plate zone" if part == "plate_zone" else "")
-            out.append({"id": f"track-{t['number']}" + ("-plate" if part == "plate_zone" else ""), "label": label,
-                        "method": method, "shape": "rect", "track_id": tid, "keyframes": boxes})
-        return out
-
     # Rendering --------------------------------------------------------------------------------------
 
     def _regions_at(self, doc: dict, frame: int) -> list[tuple[dict, list[float]]]:
@@ -246,21 +246,13 @@ class Redaction:
                 out.append((r, b))
         return out
 
-    def _auto_boxes(self, doc: dict, rgb: np.ndarray, plate_score: float = 0.45) -> list[tuple[str, list[float]]]:
+    def _auto_boxes(self, doc: dict, rgb: np.ndarray) -> list[tuple[str, list[float]]]:
         boxes = []
         if doc["auto"]["faces"]:
             from .filters.ai import detect_faces
 
             for f in detect_faces(rgb.astype(np.float32) / 255, doc["auto"]["min_score"]):
                 boxes.append(("face", f["box"]))
-        if doc["auto"]["plates"]:
-            from .intel import lpr
-
-            for c in lpr.localise(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), max_candidates=4):
-                if c.score >= plate_score:
-                    xs = [p[0] for p in c.corners]
-                    ys = [p[1] for p in c.corners]
-                    boxes.append(("plate", [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]))
         return boxes
 
     def apply(self, doc: dict, rgb: np.ndarray, frame: int) -> tuple[np.ndarray, list[dict]]:
@@ -329,7 +321,7 @@ class Redaction:
                         "-frames:v", str(n_frames), str(dest)]
                 enc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
-                    for n, bgr in self.wb.intel.frames(ev["id"], 0, probe["frame_count"] - 1, 1):
+                    for n, bgr in frames(self.wb, ev["id"], 0, probe["frame_count"] - 1, 1):
                         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                         out, applied = self.apply(doc, rgb, n)
                         frames_log[n] = applied
@@ -387,8 +379,8 @@ class Redaction:
                                  "problem": "region not obscured enough"})
         # Detectors on the output: anything not covered by an applied region is a possible miss.
         covered = [_clip_box(a["box"], w, h, a.get("margin", 0.0)) for a in applied]
-        check_doc = {"auto": {"faces": True, "plates": doc["auto"]["plates"], "min_score": 0.7}}
-        for kind, b in self._auto_boxes(check_doc, out, plate_score=CHECK_PLATE_SCORE):
+        check_doc = {"auto": {"faces": True, "min_score": 0.7}}
+        for kind, b in self._auto_boxes(check_doc, out):
             bx0, by0, bx1, by1 = _clip_box(b, w, h)
             area = max(1, (bx1 - bx0) * (by1 - by0))
             cov = max((max(0, min(bx1, c[2]) - max(bx0, c[0])) * max(0, min(by1, c[3]) - max(by0, c[1]))) / area
@@ -405,7 +397,7 @@ class Redaction:
         outp = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         frame_problems = {}
         try:
-            for n, bgr in self.wb.intel.frames(ev["id"], 0, ev["probe"]["frame_count"] - 1, 1):
+            for n, bgr in frames(self.wb, ev["id"], 0, ev["probe"]["frame_count"] - 1, 1):
                 buf = outp.stdout.read(w * h * 3)
                 if len(buf) < w * h * 3:
                     frame_problems[n] = [{"problem": "frame missing from output"}]
@@ -418,21 +410,12 @@ class Redaction:
             outp.kill()
             outp.stdout.close()
             outp.wait()
-        gaps = []
-        for r in doc["regions"]:
-            ks = [k["frame"] for k in r["keyframes"]]
-            if r.get("track_id"):
-                for a, b in zip(ks, ks[1:]):
-                    if b - a > MAX_GAP_FRAMES:
-                        gaps.append({"region": r["id"], "from": a, "to": b, "problem": "no tracked box for "
-                                     f"{b - a} frames: the box was interpolated (possible tracking loss)"})
         audio = self._audio_check(dest, doc["audio"], ev)
         n_in, n_out = ev["probe"]["frame_count"], probe["frame_count"]
         ok = not frame_problems and n_in == n_out and audio["ok"]
         return {"ok": ok, "frames_in": n_in, "frames_out": n_out, "frame_count_ok": n_in == n_out,
                 "frames_with_problems": len(frame_problems), "frames": {str(k): v for k, v in list(frame_problems.items())[:500]},
-                "tracking_gaps": gaps, "audio": audio, "checked_with": "YuNet faces (score ≥ 0.7)" + (
-                    ", plate finder" if doc["auto"]["plates"] else ""),
+                "audio": audio, "checked_with": "YuNet faces (score ≥ 0.7)",
                 "note": "A clean check means the detectors found nothing uncovered, not that nothing sensitive remains. "
                         "Review the redacted copy before release."}
 
@@ -441,8 +424,8 @@ class Redaction:
         out = media.to_uint8(media.decode_image(Path(path)))
         p = self._check_frame(src, out, frames_log.get(0, []), doc)
         return {"ok": not p, "frames_in": 1, "frames_out": 1, "frame_count_ok": True, "frames_with_problems": int(bool(p)),
-                "frames": {"0": p} if p else {}, "tracking_gaps": [], "audio": {"ok": True, "detail": "image"},
-                "checked_with": "YuNet faces (score ≥ 0.7)" + (", plate finder" if doc["auto"]["plates"] else ""),
+                "frames": {"0": p} if p else {}, "audio": {"ok": True, "detail": "image"},
+                "checked_with": "YuNet faces (score ≥ 0.7)",
                 "note": "A clean check means the detectors found nothing uncovered, not that nothing sensitive remains."}
 
     def _audio_check(self, dest: Path, mode: str, ev: dict) -> dict:

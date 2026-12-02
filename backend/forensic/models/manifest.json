@@ -167,51 +167,6 @@
    "validation": "Authors: mAP 0.991, accuracy 0.925 on their 26K-image evaluation set of 21 generators unseen in training (11 commercial). Lucida's own measurement is in the synthetic.generated detector card.",
    "generative": false,
    "limits": "Scores whole images: not built to localise a generated region pasted into a real photo. Training data is mostly latent diffusion; GANs, autoregressive and post-2024 generators are under-represented. The authors state its error rates are still too high for consequential use on its own."
-  },
-  {
-   "id": "detect.yolox_nano",
-   "file": "yolox_nano.onnx",
-   "sha256": "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d",
-   "task": "Object detection (people, vehicles, bags and other COCO classes), 416x416 input; hardware profile 'light'",
-   "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx (official ONNX export; weights unchanged)",
-   "input_size": 416,
-   "kind": "object_detector",
-   "architecture": "YOLOX (anchor-free, decoupled head), COCO 80 classes",
-   "reference": "Z. Ge, S. Liu, F. Wang, Z. Li and J. Sun, 'YOLOX: Exceeding YOLO Series in 2021', arXiv:2107.08430, 2021.",
-   "licence": "Apache-2.0",
-   "training_data": "MS COCO 2017 train (118k images, 80 classes), per the source.",
-   "generative": false,
-   "limits": "General-purpose COCO detector, not trained on CCTV: misses small, occluded, blurred, night-time and unusual-viewpoint objects, and confuses similar classes (car/truck, person/mannequin). A miss is not evidence of absence; every detection is a lead for review."
-  },
-  {
-   "id": "detect.yolox_tiny",
-   "file": "yolox_tiny.onnx",
-   "sha256": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
-   "task": "Object detection (people, vehicles, bags and other COCO classes), 416x416 input; hardware profile 'standard'",
-   "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx (official ONNX export; weights unchanged)",
-   "input_size": 416,
-   "kind": "object_detector",
-   "architecture": "YOLOX (anchor-free, decoupled head), COCO 80 classes",
-   "reference": "Z. Ge, S. Liu, F. Wang, Z. Li and J. Sun, 'YOLOX: Exceeding YOLO Series in 2021', arXiv:2107.08430, 2021.",
-   "licence": "Apache-2.0",
-   "training_data": "MS COCO 2017 train (118k images, 80 classes), per the source.",
-   "generative": false,
-   "limits": "General-purpose COCO detector, not trained on CCTV: misses small, occluded, blurred, night-time and unusual-viewpoint objects, and confuses similar classes (car/truck, person/mannequin). A miss is not evidence of absence; every detection is a lead for review."
-  },
-  {
-   "id": "detect.yolox_s",
-   "file": "yolox_s.onnx",
-   "sha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
-   "task": "Object detection (people, vehicles, bags and other COCO classes), 640x640 input; hardware profile 'high'",
-   "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx (official ONNX export; weights unchanged)",
-   "input_size": 640,
-   "kind": "object_detector",
-   "architecture": "YOLOX (anchor-free, decoupled head), COCO 80 classes",
-   "reference": "Z. Ge, S. Liu, F. Wang, Z. Li and J. Sun, 'YOLOX: Exceeding YOLO Series in 2021', arXiv:2107.08430, 2021.",
-   "licence": "Apache-2.0",
-   "training_data": "MS COCO 2017 train (118k images, 80 classes), per the source.",
-   "generative": false,
-   "limits": "General-purpose COCO detector, not trained on CCTV: misses small, occluded, blurred, night-time and unusual-viewpoint objects, and confuses similar classes (car/truck, person/mannequin). A miss is not evidence of absence; every detection is a lead for review."
   }
  ]
 }

@@ -207,7 +207,7 @@ export function MenuBar({ caseId, signedIn }: Props) {
       { label: "Authenticate", run: () => command("tab-authenticate"), disabled: !inCase },
       { label: "Measure", run: () => command("tab-measure"), disabled: !inCase },
       { label: "Video & sync", run: () => command("tab-video"), disabled: !inCase },
-      { label: "Detect & redact", run: () => command("tab-intel"), disabled: !inCase },
+      { label: "Redact", run: () => command("tab-redact"), disabled: !inCase },
       { label: "Case", run: () => command("tab-case"), disabled: !inCase },
       { label: "Audit & review", run: () => command("tab-audit"), disabled: !inCase },
       { separator: true, label: "" },

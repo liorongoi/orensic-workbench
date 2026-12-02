@@ -235,9 +235,6 @@ class Security:
             return params["case_id"]
         lookups = {"evidence_id": "SELECT case_id FROM evidence WHERE id = ?",
                    "chain_id": "SELECT case_id FROM chains WHERE id = ?",
-                   "run_id": "SELECT case_id FROM detection_runs WHERE id = ?",
-                   "track_id": "SELECT case_id FROM tracks WHERE id = ?",
-                   "plate_id": "SELECT case_id FROM plates WHERE id = ?",
                    "doc_id": "SELECT case_id FROM annotations WHERE id = ?",
                    "bookmark_id": "SELECT case_id FROM bookmarks WHERE id = ?",
                    "export_id": "SELECT case_id FROM exports WHERE id = ?",
