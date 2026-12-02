@@ -136,7 +136,7 @@ def test_block_grid_survives_rows_broken_by_other_threads(tmp_path):
     fake.write_text(f"#!/bin/sh\ncat '{tmp_path / 'log.txt'}' >&2\n")
     fake.chmod(0o755)
     settings = load_settings(tmp_path / "data")
-    object.__setattr__(settings, "ffmpeg", str(fake))
+    object.__setattr__(settings, "ffprobe", str(fake))
     out = codecview.blocks(tmp_path / "x.mp4", settings, 0, 2, 64, 48)
     assert out[0]["type"] == "P" and out[0]["qp"].shape == (3, 4)
     assert (out[0]["qp"] == 30).all()
@@ -161,7 +161,7 @@ def test_block_grid_reads_the_ffmpeg_8_layout(tmp_path):
     fake.write_text(f"#!/bin/sh\ncat '{tmp_path / 'log.txt'}' >&2\n")
     fake.chmod(0o755)
     settings = load_settings(tmp_path / "data")
-    object.__setattr__(settings, "ffmpeg", str(fake))
+    object.__setattr__(settings, "ffprobe", str(fake))
     out = codecview.blocks(tmp_path / "x.mp4", settings, 0, 1, 64, 48)
     assert out[0]["qp"].tolist() == [[34, 34, 34, 34], [9, 9, 9, 9], [30, 30, 30, 30]]
 
@@ -185,7 +185,7 @@ def test_block_grid_survives_demuxer_messages_inside_a_row(tmp_path):
     fake.write_text(f"#!/bin/sh\ncat '{tmp_path / 'log.txt'}' >&2\n")
     fake.chmod(0o755)
     settings = load_settings(tmp_path / "data")
-    object.__setattr__(settings, "ffmpeg", str(fake))
+    object.__setattr__(settings, "ffprobe", str(fake))
     out = codecview.blocks(tmp_path / "x.mp4", settings, 0, 1, 64, 48)
     assert out[0]["qp"].tolist() == [[34, 34, 34, 34], [30, 30, 30, 30], [32, 32, 32, 32]]
 
@@ -205,6 +205,47 @@ def test_block_grid_decodes_again_when_a_row_is_lost(tmp_path):
     )
     fake.chmod(0o755)
     settings = load_settings(tmp_path / "data")
-    object.__setattr__(settings, "ffmpeg", str(fake))
+    object.__setattr__(settings, "ffprobe", str(fake))
     out = codecview.blocks(tmp_path / "x.mp4", settings, 0, 1, 64, 64)
     assert out[0]["qp"].tolist() == [[q] * 4 for q in (34, 30, 32, 28)]
+
+
+def test_block_grid_is_read_from_a_single_threaded_ffprobe(tmp_path, monkeypatch):
+    """The grid comes from ffprobe with one decoder thread, so no other thread prints into it, and enough packets
+    are read past the last frame wanted for every frame up to it to come out of the decoder's reorder buffer."""
+    seen = []
+
+    class Done(Exception):
+        pass
+
+    def popen(cmd, *a, **k):
+        seen.append(cmd)
+        raise Done
+
+    monkeypatch.setattr(codecview.subprocess, "Popen", popen)
+    settings = load_settings(tmp_path / "data")
+    with pytest.raises(Done):
+        codecview.blocks(tmp_path / "x.mp4", settings, 10, 5, 64, 48)
+    cmd = seen[0]
+    assert cmd[0] == settings.ffprobe
+    assert cmd[cmd.index("-threads") + 1] == "1"
+    assert cmd[cmd.index("-read_intervals") + 1] == f"%+#{15 + codecview.REORDER_MARGIN}"
+
+
+@pytest.mark.parametrize("codec,ext", [("mpeg2video", "mpg"), ("mpeg4", "avi")])
+def test_block_grid_of_the_last_frame(tmp_path, codec, ext):
+    """MPEG-2 and MPEG-4 decoders hold the last reference picture back and never print its grid at the end of
+    the file; it is read by appending the stream's start after its end, and agrees with the frames before."""
+    p = tmp_path / f"clip.{ext}"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-t", "1",
+         "-c:v", codec, "-bf", "2", str(p)],
+        check=True,
+    )
+    settings = load_settings(tmp_path / "data")
+    out = codecview.blocks(p, settings, 20, 5, 160, 120)
+    assert sorted(out) == [20, 21, 22, 23, 24]
+    assert all(v["kinds"].shape == (8, 10) for v in out.values())
+    types = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pict_type",
+                            "-of", "csv=p=0", str(p)], capture_output=True, text=True, check=True).stdout.split()
+    assert [out[k]["type"] for k in range(20, 25)] == [t.strip(",") for t in types[20:25]]
