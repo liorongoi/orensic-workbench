@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 from collections import deque
 from pathlib import Path
 
@@ -80,6 +81,13 @@ def qp_range(codec: str | None) -> tuple[int, int]:
 
 
 BLOCK_ATTEMPTS = 3
+# Raw elementary-stream formats for the codecs whose decoder never prints the grid of the file's last frame:
+# MPEG-1/2, MPEG-4 Part 2 and H.263 hold their last reference picture back until the next one arrives, and at
+# the end of the file it is output without its debug print. (MS-MPEG-4 has no raw format and is left as it is.)
+RAW_FORMATS = {"mpeg1video": "mpeg1video", "mpeg2video": "mpeg2video", "mpeg4": "m4v", "h263": "h263", "h263p": "h263"}
+# How much of the stream's start is appended after its end, so the held-back last picture is pushed out by a
+# following one and printed like any other: comfortably more than a sequence header and the first picture.
+RESTART_BYTES = 4 << 20
 # Packets read past the last frame wanted: more than any decoder holds back for reordering (H.264 at most 16).
 REORDER_MARGIN = 32
 
@@ -104,7 +112,57 @@ def blocks(path: Path, settings: Settings, start: int, count: int, width: int, h
                 out[k] = v
         if all(v["kinds"].shape[0] in whole for v in out.values()) and len(out) >= len(got):
             break
+    if any(k not in out for k in range(start, start + count)):
+        for k, v in _held_back_frames(path, settings, start, count, width, out).items():
+            out.setdefault(k, v)
     return out
+
+
+def _held_back_frames(path: Path, settings: Settings, start: int, count: int, width: int, have: dict[int, dict]) -> dict[int, dict]:
+    """The grids the decoder never printed because it held the frame back until the end of the file.
+
+    The video stream is copied (not re-encoded) into its raw elementary-stream format, and the stream's own
+    start is appended after its end, so the decoder outputs the held-back picture normally when the next one
+    begins. Frames are still counted from the start of the stream, so the numbering is the same. The result is
+    used only if every frame both decodes report agrees in type and QP; otherwise nothing is added.
+    """
+    try:
+        codec = subprocess.run(
+            [settings.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+             "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, timeout=60,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    fmt = RAW_FORMATS.get(codec)
+    if not fmt:
+        return {}
+    with tempfile.TemporaryDirectory(prefix="lucida-mb-") as tmp:
+        raw = Path(tmp) / f"video.{fmt}"
+        bsf = ["-bsf:v", "mpeg4_unpack_bframes"] if codec == "mpeg4" else []
+        try:
+            done = subprocess.run(
+                [settings.ffmpeg, "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-c:v", "copy", *bsf,
+                 "-f", fmt, str(raw)],
+                capture_output=True, timeout=600,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if done.returncode != 0 or not raw.exists() or raw.stat().st_size == 0:
+            return {}
+        with open(raw, "rb") as f:
+            head = f.read(RESTART_BYTES)
+        with open(raw, "ab") as f:
+            f.write(head)
+        try:
+            got = _decode_blocks(raw, settings, start, count, width)
+        except MediaError:
+            return {}
+    for k, v in have.items():
+        g = got.get(k)
+        if g is not None and (g["type"] != v["type"] or g["qp"].shape != v["qp"].shape or (g["qp"] != v["qp"]).any()):
+            return {}
+    return got
 
 
 def _decode_blocks(path: Path, settings: Settings, start: int, count: int, width: int) -> dict[int, dict]:

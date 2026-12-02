@@ -230,3 +230,22 @@ def test_block_grid_is_read_from_a_single_threaded_ffprobe(tmp_path, monkeypatch
     assert cmd[0] == settings.ffprobe
     assert cmd[cmd.index("-threads") + 1] == "1"
     assert cmd[cmd.index("-read_intervals") + 1] == f"%+#{15 + codecview.REORDER_MARGIN}"
+
+
+@pytest.mark.parametrize("codec,ext", [("mpeg2video", "mpg"), ("mpeg4", "avi")])
+def test_block_grid_of_the_last_frame(tmp_path, codec, ext):
+    """MPEG-2 and MPEG-4 decoders hold the last reference picture back and never print its grid at the end of
+    the file; it is read by appending the stream's start after its end, and agrees with the frames before."""
+    p = tmp_path / f"clip.{ext}"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-t", "1",
+         "-c:v", codec, "-bf", "2", str(p)],
+        check=True,
+    )
+    settings = load_settings(tmp_path / "data")
+    out = codecview.blocks(p, settings, 20, 5, 160, 120)
+    assert sorted(out) == [20, 21, 22, 23, 24]
+    assert all(v["kinds"].shape == (8, 10) for v in out.values())
+    types = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pict_type",
+                            "-of", "csv=p=0", str(p)], capture_output=True, text=True, check=True).stdout.split()
+    assert [out[k]["type"] for k in range(20, 25)] == [t.strip(",") for t in types[20:25]]

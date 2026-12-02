@@ -207,7 +207,11 @@ estimated: everything is what FFmpeg's own decoder reports while decoding the or
   prints one line per macroblock row for every decoded frame. ffprobe is used rather than the
   `ffmpeg` tool because it reads and decodes in a single thread, so no other thread's messages
   can land inside a grid (since FFmpeg 7 the `ffmpeg` tool runs demuxer, decoder and muxer in
-  separate threads that share the log). In the grid, each cell is the block's quantiser followed by a
+  separate threads that share the log). MPEG-1/2, MPEG-4 Part 2 and H.263 decoders hold the last
+  reference picture back and, at the end of the file, output it without printing its grid; for
+  the file's last frames the video stream is therefore copied unchanged into its raw format with
+  the stream's own start appended after its end, so the held-back picture is pushed out and
+  printed. Those grids are used only if every frame both decodes report agrees in type and QP. In the grid, each cell is the block's quantiser followed by a
   type symbol (`libavcodec/mpegutils.c`). The symbols are grouped into intra (`I`, `i`, `A`,
   PCM), forward (`>`, and `G` global motion compensation), backward (`<`), bi (`X`), direct
   (`D`) and skip (`S`, `d`, `g`). A line is taken as a row only when it has exactly one cell per
