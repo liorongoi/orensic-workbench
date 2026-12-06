@@ -10,14 +10,21 @@
 #   lucida version
 #   lucida <anything else>  the Lucida command line (batch, verify, backup, restore, profile, ...)
 #
-# Commands run as the "lucida" service account, so files in the case data stay owned by it:
-# root switches to it with runuser, other users through sudo. Settings come from
-# /etc/lucida/workbench.ini.
+# Installed by install-user.sh (no root), also:
+#   lucida start | stop | restart | status | log    run Lucida in the background as you
+#   lucida uninstall [--purge]                      remove this installation
+#
+# Server install (install.sh): commands run as the "lucida" service account, so files in the
+# case data stay owned by it: root switches to it with runuser, other users through sudo.
+# Settings come from /etc/lucida/workbench.ini. User install: commands run as you, settings
+# come from ~/.config/lucida/workbench.ini.
 set -e
 self="$(readlink -f "$0")"
 APP="$(cd "$(dirname "$self")/.." && pwd)"
+USER_INSTALL=0
+[ -f "$APP/.lucida-user-install" ] && USER_INSTALL=1
 
-if [ -z "${LUCIDA_AS_ME:-}" ] && [ "$(id -un)" != lucida ] && id lucida >/dev/null 2>&1; then
+if [ $USER_INSTALL = 0 ] && [ -z "${LUCIDA_AS_ME:-}" ] && [ "$(id -un)" != lucida ] && id lucida >/dev/null 2>&1; then
   case "${1:-}" in
     check|version|help|-h|--help|"") ;;
     *)
@@ -26,7 +33,9 @@ if [ -z "${LUCIDA_AS_ME:-}" ] && [ "$(id -un)" != lucida ] && id lucida >/dev/nu
   esac
 fi
 
-if [ -z "${LUCIDA_CONFIG:-}" ]; then
+if [ -z "${LUCIDA_CONFIG:-}" ] && [ $USER_INSTALL = 1 ]; then
+  LUCIDA_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/lucida/workbench.ini"
+elif [ -z "${LUCIDA_CONFIG:-}" ]; then
   if [ -f /etc/lucida/workbench.ini ]; then LUCIDA_CONFIG=/etc/lucida/workbench.ini; else LUCIDA_CONFIG="$APP/workbench.ini"; fi
 fi
 export LUCIDA_CONFIG
@@ -43,11 +52,51 @@ L="$APP/launcher/workbench_launcher.py"
 
 cmd="${1:-help}"
 [ $# -gt 0 ] && shift
+
+# Background control for a user install: the systemd user service when install-user.sh set one
+# up, otherwise a background process with its PID in the data folder.
+if [ $USER_INSTALL = 1 ]; then
+  data="$(sed -n 's/^data_dir *= *//p' "$LUCIDA_CONFIG" 2>/dev/null | head -1)"
+  data="${data:-$HOME/.local/share/lucida}"
+  pidf="$data/logs/lucida.pid"; logf="$data/logs/server.log"
+  unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lucida.service"
+  use_systemd=0
+  [ -f "$unit" ] && systemctl --user show-environment >/dev/null 2>&1 && use_systemd=1
+  running() { [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; }
+  case "$cmd" in
+    start)
+      if [ $use_systemd = 1 ]; then exec systemctl --user start lucida; fi
+      if running; then echo "Lucida is already running (PID $(cat "$pidf"))"; exit 0; fi
+      mkdir -p "$data/logs"
+      nohup "$self" server >>"$logf" 2>&1 </dev/null &
+      echo $! > "$pidf"
+      echo "Lucida started in the background (PID $!); log: $logf"; exit 0 ;;
+    stop)
+      if [ $use_systemd = 1 ]; then exec systemctl --user stop lucida; fi
+      if running; then
+        pid="$(cat "$pidf")"; kill "$pid"
+        for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+        echo "Lucida stopped"
+      else echo "Lucida is not running"; fi
+      rm -f "$pidf"; exit 0 ;;
+    restart) "$self" stop; exec "$self" start ;;
+    status)
+      if [ $use_systemd = 1 ]; then exec systemctl --user status lucida --no-pager; fi
+      if running; then echo "Lucida is running (PID $(cat "$pidf")); log: $logf"; exit 0; fi
+      echo "Lucida is not running"; exit 3 ;;
+    log)
+      if [ $use_systemd = 1 ]; then exec journalctl --user -u lucida -f; fi
+      exec tail -n 100 -f "$logf" ;;
+    uninstall) exec "$APP/uninstall-user.sh" "$@" ;;
+  esac
+fi
+
 case "$cmd" in
   server)   exec "$PY" -X utf8 "$L" run --no-browser "$@" ;;
   selftest) exec "$PY" -X utf8 "$L" selftest "$@" ;;
   verify-install) exec "$PY" -X utf8 "$L" verify "$@" ;;
-  check)    exec "$APP/bin/check-server.sh" "$@" ;;
+  check)    [ $USER_INSTALL = 1 ] && set -- --user --prefix "$APP" "$@"
+            exec "$APP/bin/check-server.sh" "$@" ;;
   version)  head -1 "$APP/BUILDINFO.txt"; sed -n '2,$p' "$APP/BUILDINFO.txt" ;;
   gpu)
     exec "$PY" -X utf8 - "$L" <<'PY'
@@ -85,6 +134,6 @@ print(f"SHA-256 fingerprint:   {fingerprint(Path(ca))}")
 print("Names in the server certificate: " + ", ".join(tls["names"] + tls.get("addresses", [])))
 PY
     ;;
-  help|-h|--help) sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//' ;;
   *) exec "$PY" -X utf8 "$L" cli "$cmd" "$@" ;;
 esac

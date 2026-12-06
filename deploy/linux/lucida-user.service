@@ -1,0 +1,19 @@
+# Installed by Lucida's install-user.sh as ~/.config/systemd/user/lucida.service (no root).
+# @APP_DIR@ and @CONFIG@ are filled in by the installer. Manage it with
+#   systemctl --user status|restart|stop lucida   (or: lucida status|restart|stop)
+[Unit]
+Description=Lucida forensic workbench (web app, your account)
+Documentation=file://@APP_DIR@/docs/deployment.md
+
+[Service]
+Type=simple
+Environment=LUCIDA_CONFIG=@CONFIG@
+ExecStart=@APP_DIR@/bin/lucida server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
