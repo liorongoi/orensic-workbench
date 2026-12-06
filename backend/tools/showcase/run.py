@@ -89,7 +89,7 @@ PLAN: dict[str, dict] = {
     "geometry.flip": {"input": "building"},
     "geometry.resize": {"input": "small", "params": {"scale_x": 2, "scale_y": 2}},
     "geometry.aspect_ratio": {"input": "building", "params": {"ratio_w": 4, "ratio_h": 3}},
-    "geometry.perspective": {"input": "plate_car", "params": {"points": [[185, 254], [278, 254], [278, 293], [185, 293]], "width": 280, "height": 116}},
+    "geometry.perspective": {"input": "plate_car", "params": {"points": [[185, 254], [278, 254], [278, 293], [185, 293]], "width": 280, "height": 116, "crop": True}},
     "geometry.lens_undistort": {"input": "barrel", "params": {"k1": -0.2}},
     "geometry.deinterlace": {"input": "interlaced"},
     "stack.background_subtract": {"input": "moving", "frames": [0, 23], "show": 12, "params": {"output": "overlay"}},
@@ -464,81 +464,14 @@ class Runner:
         return {"rows": out, "grid": str(grid_p), "grid_time": grid["case_time_label"], "history": len(s.history(e2["id"])),
                 "timeline": [{k: i.get(k) for k in ("filename", "camera", "start_label", "end_label")} for i in s.timeline(c["id"])["items"]]}
 
-    def w_detect(self):
-        wb = self.wb
-        ev = self.ev["street"]
-        run = wb.intel.run(ev["id"], A, plates=True, frame_step=1)
-        tracks = wb.intel.tracks(self.case["id"], run_id=run["id"])
-        shots = []
-        for n in (0, 15, 29):
-            p = self.img(f"w_detect_{n}.png")
-            p.write_bytes(wb.intel.overlay(ev["id"], n))
-            shots.append(str(p))
-        csv_bytes, _ = wb.intel.export_tracks(self.case["id"], A, "csv", ev["id"])
-        return {"run": {k: run[k] for k in ("params", "models", "stats", "output_hash")}, "overlays": shots,
-                "tracks": [{k: t[k] for k in ("number", "cls", "start_frame", "end_frame", "mean_score")} | {"boxes": len(t["boxes"]),
-                           "colour": (t["attributes"].get("colour") or {}).get("colour")} for t in tracks],
-                "profile": compute.hardware_profile(), "csv_head": csv_bytes.decode()[:400]}
-
-    def w_plates(self):
-        wb = self.wb
-        from forensic.intel import lpr
-
-        out = {"ocr": {"engine": wb.intel.ocr.id, "version": wb.intel.ocr.version, "available": wb.intel.ocr.available()}}
-        cases = []
-        for key, country in (("plate_car", "IL"), ("car", "GB"), ("plate_motion", "ANY")):
-            ev = self.ev[key]
-            run = wb.intel.run(ev["id"], A, plates=True, country=country)
-            plates = wb.intel.plates(self.case["id"], evidence_id=ev["id"])
-            items = []
-            for p in plates[:2]:
-                rp = self.img(f"w_plate_{key}_{p['id'][:6]}.png")
-                shutil.copy(wb.store.derived_path(p["rectified_sha256"], "png"), rp)
-                items.append({"id": p["id"], "best_text": p["best_text"], "confidence": p["best_confidence"], "format": p["format_match"],
-                              "status": p["status"], "candidates": [{k: c.get(k) for k in ("text", "confidence", "format", "variant")} for c in p["candidates"][:6]],
-                              "rectified": str(rp)})
-            cases.append({"input": key, "country": country, "vehicles": run["stats"]["by_class"], "plates": items,
-                          "overlay": self._overlay(ev["id"], f"w_plate_{key}.png")})
-        # Review: the examiner confirms the synthetic plate and rejects junk.
-        reviews = []
-        for c in cases:
-            for p in c["plates"]:
-                if c["input"] == "plate_car" and p["best_text"]:
-                    r = wb.intel.review_plate(p["id"], "confirm", A, note="matches the plate as read by the examiner")
-                else:
-                    r = wb.intel.review_plate(p["id"], "reject", A, note="unreadable at this resolution")
-                reviews.append({"input": c["input"], "machine": p["best_text"], "status": r["status"], "reviewed_text": r["reviewed_text"]})
-        hits = wb.intel.search(A, case_ids=[self.case["id"]], plate="12*67")
-        out.update(cases=cases, reviews=reviews, search={"query": "12*67", "total": hits["total"],
-                                                         "results": [{k: h.get(k) for k in ("reviewed_text", "best_text", "status", "matched_on")} for h in hits["results"]]},
-                   formats={k: v["description"] if isinstance(v, dict) and "description" in v else str(v)[:120] for k, v in lpr.FORMATS.items()})
-        return out
-
-    def _overlay(self, evid, name):
-        p = self.img(name)
-        p.write_bytes(self.wb.intel.overlay(evid, 0))
-        return str(p)
-
     def w_redaction(self):
         wb = self.wb
         ev = self.ev["street"]
-        run = wb.intel.runs(self.case["id"], ev["id"])[-1]
-        persons = [t for t in wb.intel.tracks(self.case["id"], run_id=run["id"]) if t["cls"] == "person"]
-        regions = wb.redaction.track_regions(ev["id"], [t["id"] for t in persons], method="blur")
-        regions.append({"label": "shop sign", "method": "solid", "keyframes": [{"frame": 0, "box": [10, 380, 70, 50]},
-                                                                                {"frame": 29, "box": [0, 380, 40, 50]}]})
+        regions = [{"label": "shop sign", "method": "solid", "keyframes": [{"frame": 0, "box": [10, 380, 70, 50]},
+                                                                           {"frame": 29, "box": [0, 380, 40, 50]}]}]
         doc = wb.redaction.save(ev["id"], "redaction", "Disclosure copy", {"regions": regions, "audio": "mute",
-                                                                           "auto": {"faces": True, "plates": True, "method": "pixelate"}}, A)
-        first = wb.redaction.render(doc["id"], A, codec="h264")
-        ver1 = first["conversion"]["verification"]
-        first_shot = save_rgb(u8(wb.source_frame(first["id"], 0)), self.img("w_red_pass1_0.png"))
-        # Second pass, as an examiner would after reviewing the first copy: cover the plate zone of every
-        # tracked vehicle as well as what the automatic plate finder caught.
-        vehicles = [t for t in wb.intel.tracks(self.case["id"], run_id=run["id"]) if t["cls"] in ("car", "truck", "bus", "motorcycle")]
-        regions2 = regions + wb.redaction.track_regions(ev["id"], [t["id"] for t in vehicles], method="pixelate", part="plate_zone")
-        doc2 = wb.redaction.save(ev["id"], "redaction", "Disclosure copy, second pass", {"regions": regions2, "audio": "mute",
-                                 "auto": {"faces": True, "plates": True, "method": "pixelate"}}, A)
-        out = wb.redaction.render(doc2["id"], A, codec="h264")
+                                                                           "auto": {"faces": True, "method": "pixelate"}}, A)
+        out = wb.redaction.render(doc["id"], A, codec="h264")
         ver = out["conversion"]["verification"]
         shots = []
         for n in (0, 20):
@@ -552,10 +485,7 @@ class Runner:
         ex = wb.redaction.render_exhibit(ann["id"], A, exhibit_id="SHOW/1")
         ex_p = self.img("w_exhibit.png")
         shutil.copy(wb.store.derived_path(ex["png"], "png"), ex_p)
-        return {"regions": [{"label": r.get("label"), "method": r.get("method"), "keyframes": len(r["keyframes"])} for r in regions2],
-                "first_pass": {"verification": {k: v for k, v in ver1.items() if k != "frames"},
-                               "flagged_examples": dict(list(ver1["frames"].items())[:3]), "shot": first_shot,
-                               "vehicles_added": len(vehicles)},
+        return {"regions": [{"label": r.get("label"), "method": r.get("method"), "keyframes": len(r["keyframes"])} for r in regions],
                 "verification": {k: v for k, v in ver.items() if k != "frames"}, "flagged_examples": dict(list(ver["frames"].items())[:3]),
                 "record": {k: out["conversion"].get(k) for k in ("codec", "frames", "audio", "frames_removed", "frames_duplicated", "document_hash")},
                 "shots": shots, "exhibit": str(ex_p), "original_still_verifies": wb.verify_evidence(ev["id"], A)["ok"]}
@@ -662,12 +592,12 @@ class Runner:
         self.filters()
         self.analyses()
         for name, fn in [("vertical_slice", self.w_vertical), ("cli", self.w_cli), ("tamper", self.w_tamper), ("case_management", self.w_case),
-                         ("video", self.w_video), ("sync", self.w_sync), ("detection", self.w_detect), ("plates", self.w_plates),
+                         ("video", self.w_video), ("sync", self.w_sync),
                          ("redaction", self.w_redaction), ("batch", self.w_batch), ("profiles", self.w_profiles)]:
             self.wf(name, fn)
         self.out["environment"] = {"lucida": __version__, "python": sys.version.split()[0], "opencv": cv2.__version__,
                                    "numpy": np.__version__, "ffmpeg": subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0],
-                                   "tesseract": self.wb.intel.ocr.version, "machine": compute.hardware_profile()["reason"]}
+                                   "machine": compute.hardware_profile()["reason"]}
         self.out["audit_ok"] = self.wb.audit.verify()
         (self.work / "results.json").write_text(json.dumps(self.out, indent=1, default=str))
         return self.out

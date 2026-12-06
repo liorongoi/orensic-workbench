@@ -62,8 +62,7 @@ def cmd_profile(args) -> int:
     from . import compute
 
     p = compute.hardware_profile()
-    _print(args, p, f"{p['name']} ({p['reason']}): detector {p['detector']}, every {p['frame_step']} frame(s), "
-                    f"{p['batch_workers']} parallel conversions")
+    _print(args, p, f"{p['name']} ({p['reason']}): {p['batch_workers']} parallel conversions")
     return EXIT_OK
 
 

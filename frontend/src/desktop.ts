@@ -103,7 +103,7 @@ export type Command =
   | "tab-measure"
   | "tab-audit"
   | "tab-video"
-  | "tab-intel"
+  | "tab-redact"
   | "tab-case"
   | "frame-prev"
   | "frame-next";

@@ -35,10 +35,9 @@ Contents
 22. [Case work: custody, duplicates, search, export packages](#22-case-work-custody-duplicates-search-export-packages--forensiccaseworkpy)
 23. [Video operations](#23-video-operations--forensicvideoopspy)
 24. [Multi-camera synchronisation](#24-multi-camera-synchronisation--forensicsyncpy)
-25. [Detection, tracking and licence plates](#25-detection-tracking-and-licence-plates--forensicintel)
-26. [Redaction and verification](#26-redaction-and-verification--forensicredactionpy)
-27. [Batch conversion, command line, hardware profiles and sign-in](#27-batch-conversion-command-line-hardware-profiles-and-sign-in)
-28. [References](#28-references)
+25. [Redaction and verification](#25-redaction-and-verification--forensicredactionpy)
+26. [Batch conversion, command line, hardware profiles and sign-in](#26-batch-conversion-command-line-hardware-profiles-and-sign-in)
+27. [References](#27-references)
 
 ---
 
@@ -203,8 +202,15 @@ are closed, platform-specific, and their output cannot be independently checked.
 The **▦ MB** view shows how the encoder coded each 16×16 macroblock of a frame. Nothing is
 estimated: everything is what FFmpeg's own decoder reports while decoding the original.
 
-- **Block class and QP.** FFmpeg is run with `-debug mb_type+qp`, which prints one line per
-  macroblock row for every decoded frame: each cell is the block's quantiser followed by a
+- **Block class and QP.** ffprobe is run with `-debug mb_type+qp` and one decoder thread, which
+  prints one line per macroblock row for every decoded frame. ffprobe is used rather than the
+  `ffmpeg` tool because it reads and decodes in a single thread, so no other thread's messages
+  can land inside a grid (since FFmpeg 7 the `ffmpeg` tool runs demuxer, decoder and muxer in
+  separate threads that share the log). MPEG-1/2, MPEG-4 Part 2 and H.263 decoders hold the last
+  reference picture back and, at the end of the file, output it without printing its grid; for
+  the file's last frames the video stream is therefore copied unchanged into its raw format with
+  the stream's own start appended after its end, so the held-back picture is pushed out and
+  printed. Those grids are used only if every frame both decodes report agrees in type and QP. In the grid, each cell is the block's quantiser followed by a
   type symbol (`libavcodec/mpegutils.c`). The symbols are grouped into intra (`I`, `i`, `A`,
   PCM), forward (`>`, and `G` global motion compensation), backward (`<`), bi (`X`), direct
   (`D`) and skip (`S`, `d`, `g`). A line is taken as a row only when it has exactly one cell per
@@ -319,12 +325,18 @@ also offered. Grey-edge and learned colour-constancy methods were not added: the
 better on benchmark scenes, but CCTV colour casts usually come from the camera's own
 white balance, which the examiner can correct by eye against a known neutral object.
 
-### 5.7 Greyscale or channel, and invert
+### 5.7 Greyscale or colour channel, and invert
 
 Greyscale uses **Rec. 601 luma** (0.299 R + 0.587 G + 0.114 B), the weighting of the JPEG
 and most CCTV pipelines, so the result matches the brightness the codec itself worked with.
-Isolating one channel helps when one channel carries the detail (for example red for a
-number plate under sodium light). Invert is `1 − v`.
+With a colour (red, green or blue) selected instead of luma, the picture stays in colour and the
+examiner chooses the action: **keep only this colour** (the other two channels are set to 0),
+**remove this colour** (this channel is set to 0, the others are kept) or **show this channel as
+grey** (the channel copied into all three, the only behaviour of version 1.0.0). Every action copies
+or zeroes channel values exactly. Keeping or removing one channel helps when one channel carries
+the detail or the clutter (for example red for a number plate under sodium light, or removing a
+blue cast to read a mark). Chains saved with version 1.0.0 open as "show this channel as grey"
+and reproduce. Invert is `1 − v`.
 
 ### 5.8 Video range to full range
 
@@ -403,8 +415,16 @@ comparing faces without correcting it distorts proportions.
 The examiner clicks four corners (top-left, top-right, bottom-right, bottom-left) of a planar
 object such as a plate or a document. The four point pairs define a **planar homography**
 (Hartley and Zisserman, ch. 2 and 4), computed exactly from four points, and the image is
-warped so the quadrilateral becomes a rectangle. The output size is the longer of each pair
+warped so the quadrilateral becomes a rectangle. The rectangle's size is the longer of each pair
 of opposite sides unless given.
+
+By default the **whole picture is kept**: every corner of the input is mapped through the same
+homography and the canvas is enlarged to hold them, so nothing outside the marked area is lost
+and the examiner decides whether to crop (tick *Crop to the marked area*, or add a Crop step).
+Areas far from the plane stretch strongly and a corner beyond the plane's horizon has no finite
+position, so the canvas is limited to three times the input (and 6000 pixels) on each side,
+centred on the marked area. Version 1.0.0 always cropped; chains saved with it open with the
+crop ticked and reproduce.
 
 *Why a homography:* a plane seen by a pinhole camera is related to its front-on view by
 exactly this transform, so the correction is geometrically exact for a flat object (it is
@@ -440,6 +460,30 @@ another field. That gives a nicer picture but mixes information from different m
 way that depends on a motion detector's thresholds. For evidence, a frame that is one moment
 in time, with interpolation that is trivial to explain, is the safer default (de Haan and
 Bellers 1998 compare the families).
+
+### 6.8 Annotation and measurement overlays
+
+`forensic/filters/annotate.py`. Two steps draw on the picture as it is at that point in the chain,
+so they go after any crop, rotation or perspective correction and land on the corrected picture.
+Each mark is drawn as an anti-aliased coverage mask in one colour and blended over the picture;
+pixels the mark does not cover keep their exact values.
+
+- **Annotation**: an arrow, line, rectangle, circle (centre and a point on the edge), text, or a
+  **zoom**: the marked area (rectangle or circle) copied, enlarged (nearest neighbour by default, so
+  the original pixels show as blocks), placed in a corner (by default the one farthest from the
+  area) and joined to its source by a line. The zoom factor is reduced if the copy would take more
+  than half the picture. Add one step per mark. Text uses a TrueType font on the machine (Segoe UI
+  or Arial on Windows, DejaVu Sans on Linux; Pillow's own font otherwise) with right-to-left
+  shaping, so Hebrew and Arabic labels read correctly; the font can differ between machines, a
+  re-run on the same machine is identical.
+- **Measurement**: pairs of clicked points, each a measured line drawn with end ticks and labelled
+  with its length (and optionally its angle from horizontal). Lengths are in pixels, or in real
+  units when a reference of known length is marked: the scale is reference length / reference
+  pixels. The printed uncertainty propagates a ±1 pixel clicking error at each of the four points
+  (line and reference) in quadrature (GUM, JCGM 100:2008). *Limits:* a real-unit reading is only
+  valid for lines in the same flat plane as the reference, seen front-on; straighten that plane
+  with Perspective correction first. Heights and distances in a 3D scene belong to the Measure
+  tab (section on photogrammetry), which models the camera.
 
 ---
 
@@ -1260,6 +1304,15 @@ double-compression history.
 6. **Video**: frames are sampled (default 25 frames, every 5th), faces tracked by box overlap
    (IoU ≥ 0.3), and a strong frame-to-frame fluctuation of the noise ratio (standard deviation
    above 0.35 over at least 5 frames) is flagged as consistent with per-frame face rendering.
+7. **Score and result**: each face (or video track) gets a score from 0 to 1.0 and a result,
+   TRUE (face-swap or face-edit indicated) or FALSE. With z the larger of the two |z|-scores,
+   score = z² / (z² + 4²), so z = 0 gives 0, the flagging threshold z = 4 gives exactly 0.50,
+   z = 2 gives 0.20 and z = 8 gives 0.80; the score is rounded down so 0.50 never appears below
+   the threshold. A face flagged for its compression history scores at least 0.5 + half the
+   difference in single-compressed share; a video track flagged for flicker scores at least 0.50.
+   The result is TRUE at 0.50 or more. The item's result is that of its highest-scoring face.
+   The score measures how unusual the face is within its own image; it is not a probability
+   that the face was manipulated.
 
 *References:* Mahdian and Saic (2009) for noise inconsistency, Immerkær (1996) for the noise
 estimator, Li et al. (2020, Face X-ray) for the blending boundary idea, Bianchi and Piva (2012)
@@ -1778,62 +1831,14 @@ camera nearest to one case time, with each camera's offset and uncertainty print
 | Rewrite timestamps in the files | Changes evidence; the mapping is enough and is reversible. |
 | Generalised cross-correlation (GCC-PHAT) for audio | Sharper peaks, but more sensitive to reverberation differences between cameras; the envelope method is simpler to explain. A candidate for a later version. |
 
-## 25. Detection, tracking and licence plates — `forensic/intel/`
-
-These produce **investigative leads**. Every detection, track and plate reading is stored with
-the model, its weights hash, the settings, the hardware profile and the frame it came from, and
-starts *unreviewed*.
-
-**Detection.** YOLOX (Apache-2.0, COCO classes) through ONNX Runtime on hash-verified weights.
-The size (nano, tiny, s) and the frame sampling come from the hardware profile (§27); the run
-records which was used.
-
-**Tracking.** SORT-style tracking by detection (Bewley et al. 2016), deterministic: each track
-keeps a constant-velocity estimate of its box (alpha-beta filter, α = 0.6, β = 0.2); predicted
-boxes are matched to new detections of the same class greedily by IoU (highest first, at least
-0.25). Unmatched detections start tracks; a track unmatched for more than 8 processed frames ends;
-tracks with fewer than 3 detections are dropped. Tracking runs on video only; a still image gives
-detections without tracks. A track number is not an identity: the examiner merges and splits
-tracks and can add boxes by hand.
-
-**Licence plates.**
-
-1. *Localise*: two proposers, character grouping (character-sized components lined up
-   horizontally, dark-on-light and light-on-dark) and the morphological black-hat + horizontal
-   gradient + closing finder. Candidates are scored on character count and aspect ratio. In a
-   detection run, plates are searched in the lower part of each vehicle box (from 30 % of its
-   height down), on the frames where that vehicle is largest, upscaled to the profile's size.
-   A plate the finder misses can be marked by hand (four corners) and is read the same way.
-2. *Rectify*: the four corners are mapped to a fronto-parallel rectangle 64 px high.
-3. *Read*: Tesseract on several binarisations and scales; every distinct reading is kept with its
-   confidence and how many variants produced it. No character whitelist.
-4. *Format rules*: readings are checked against per-country regular expressions. A reading that
-   fits only after swapping commonly confused characters (0/O, 1/I, 5/S, 8/B, 2/Z, 6/G) is added
-   as a separate, lower-confidence, *format-adjusted* candidate.
-
-Nothing confirms a plate except an examiner: confirm, correct (the machine reading is kept) or
-reject. Plate search accepts `*` and `?` wildcards and matches the reviewed text, the machine's
-best reading and the alternatives, and says which one matched. In the test report a clear
-synthetic plate was read correctly; a real UK plate about 60 px wide and a motion-blurred plate
-were not, and stayed in the review queue.
-
-| Alternative | Why not |
-|---|---|
-| A cloud ALPR service | Sends plates and case material outside the lab. |
-| Accepting the top OCR reading automatically | Turns an uncertain reading into a "fact"; the review step is the point. |
-| Kalman filter and Hungarian matching | Little gain at CCTV frame rates for this purpose; greedy matching is simpler to explain and fully deterministic. |
-
-## 26. Redaction and verification — `forensic/redaction.py`
+## 25. Redaction and verification — `forensic/redaction.py`
 
 A redaction is a document (regions with keyframes, methods, audio choice) kept apart from the
 pixels. Rendering makes a new, linked evidence item; the original is untouched.
 
-- *Regions*: rectangles or ellipses with keyframes, linearly interpolated; or regions that follow
-  a track (one keyframe per tracked box). For vehicles, `part = plate_zone` covers only the band
-  where a plate normally sits: the middle 70 % of the box width and the lower 45 % of its height.
-  This is a fixed geometric approximation, not a detection.
+- *Regions*: rectangles or ellipses with keyframes, linearly interpolated.
 - *Methods*: solid mask, Gaussian blur, pixelation.
-- *Automatic*: faces (YuNet) and plates (the plate finder at score ≥ 0.45) on every frame.
+- *Automatic*: faces (YuNet) on every frame.
 - *Audio*: keep, mute (silence of the same length) or remove.
 - Every video frame is encoded (`-frames:v` equal to the source count; audio is trimmed or padded
   to the video), so a shorter audio track can no longer drop the last frame.
@@ -1844,23 +1849,20 @@ pixels. Rendering makes a new, linked evidence item; the original is untouched.
 - each region is obscured: a solid mask must be near-uniform and dark; for blur and pixelation,
   the correlation between the fine detail of source and output (high-pass: image minus a Gaussian
   blur with σ = 1.5) must be at most 0.3. Flat areas, with nothing to hide, are skipped;
-- the face detector (score ≥ 0.7) and the plate finder (score ≥ 0.6) run again on the output;
-  any hit less than 80 % covered by a region is reported as a possible miss;
-- tracked regions have no gap longer than the limit;
+- the face detector (score ≥ 0.7) runs again on the output; any face less than 80 % covered by
+  a region is reported as a possible miss;
 - the audio is what was asked for (a muted track must have peak sample 0).
 
-The verification is a check, not a guarantee. In the test report the automatic plate finder
-missed a car's plate and the verifier, which uses the same kind of detector, did not flag it;
-adding the plate zone of the tracked vehicles covered it. The verifier also flags road markings
-and existing pixelation as possible plates; it reports them rather than hiding them, so a person
-reviews the copy before release.
+The verification is a check, not a guarantee: the face detector can miss small or turned faces,
+and anything else sensitive (a plate, a sign) is only covered by the regions the examiner draws.
+A person reviews the copy before release.
 
 | Alternative | Why not |
 |---|---|
 | Edge energy as the "obscured" test | Pixelation creates new block edges, so correctly pixelated regions failed. |
 | Trusting the render without decoding it | The encoder can drop or duplicate frames; only the decoded output shows what a recipient sees. |
 
-## 27. Batch conversion, command line, hardware profiles and sign-in
+## 26. Batch conversion, command line, hardware profiles and sign-in
 
 **Batch conversion** (`forensic/batch.py`). Every file under a folder is identified from its
 bytes (the same signatures as §18), converted with one profile and checked. Method *auto*: the
@@ -1882,18 +1884,16 @@ reordered, dropped or truncated unnoticed), with the key from the password by sc
 goes only into an empty folder, checks every file against the manifest, then re-hashes every
 original and verifies the audit chain.
 
-**Hardware profiles** (`forensic/compute.py`). Detection, tracking, plate reading and batch
-conversion scale with the machine; classical filters do not (their results are bit-identical
-everywhere).
+**Hardware profiles** (`forensic/compute.py`). Batch conversion scales with the machine;
+classical filters do not (their results are bit-identical everywhere).
 
-| Profile | Chosen when | Detector | Every n-th frame | Max frames | Parallel conversions | Plate upscale |
-|---|---|---|---|---|---|---|
-| light | fewer than 4 threads or 8 GB | YOLOX nano | 4 | 1 500 | 1 | 480 px |
-| standard | 4+ threads and 8+ GB | YOLOX tiny | 2 | 6 000 | 2 | 640 px |
-| high | a usable GPU, or 12+ threads and 24+ GB | YOLOX s | 1 | 20 000 | 4 | 800 px |
+| Profile | Chosen when | Parallel conversions |
+|---|---|---|
+| light | fewer than 4 threads or 8 GB | 1 |
+| standard | 4+ threads and 8+ GB | 2 |
+| high | a usable GPU, or 12+ threads and 24+ GB | 4 |
 
-`FORENSIC_PROFILE` forces one. Each run records the profile and the settings it used, so a result
-can be repeated on another machine by forcing the same profile.
+`FORENSIC_PROFILE` forces one.
 
 **Optional sign-in** (`forensic/security.py`, `FORENSIC_AUTH=accounts`). Off by default. When on:
 scrypt password hashes (n = 2¹⁵, r = 8, p = 1, 16-byte salt, at least 12 characters); five wrong
@@ -1903,7 +1903,7 @@ viewer; each case lists its members, and a refused request is audited.
 
 ---
 
-## 28. References
+## 27. References
 
 Standards and guidelines
 

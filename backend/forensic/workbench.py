@@ -43,7 +43,6 @@ class Workbench:
         self._blocks_lock = threading.Lock()
         # v0.4 services: each keeps its own tables and audits through this workbench.
         from .casework import Casework
-        from .intel import Intelligence
         from .redaction import Redaction
         from .sync import MultiCamera
         from .videoops import VideoOps
@@ -52,7 +51,6 @@ class Workbench:
         self.videoops = VideoOps(self)
         self.redaction = Redaction(self)
         self.sync = MultiCamera(self)
-        self.intel = Intelligence(self)
         from .batch import Batch
 
         self.batch = Batch(self)

@@ -21,7 +21,7 @@ Contents
 11. [Audit and independent review](#11-audit-and-independent-review)
 12. [Reports](#12-reports)
 13. [Video and synchronisation](#13-video-and-synchronisation)
-14. [Detection, plates and redaction](#14-detection-plates-and-redaction)
+14. [Redaction](#14-redaction)
 15. [Case management](#15-case-management)
 16. [Batch conversion and the command line](#16-batch-conversion-and-the-command-line)
 17. [Working with several examiners](#17-working-with-several-examiners)
@@ -97,7 +97,7 @@ The case list is the first page. When you open a case the screen has four parts:
 +-----------------------------+----------------------------------+-----------------+
 | Enhance  Authenticate       |  label · size · zoom  Crop Fit 1:1 | Evidence  › |
 | Measure  Video & sync       |                                  | [Triage][+ Add]|
-| Detect & redact  Case       |                                  |                 |
+| Redact  Case               |                                  |                 |
 | Audit & review        ⇄  ‹  |        image or video frame      | evidence list   |
 |                             |                                  |                 |
 | tools for the selected tab  |                                  | ✓ Verify        |
@@ -112,8 +112,7 @@ The case list is the first page. When you open a case the screen has four parts:
   see 17.1).
 - **Tools panel** (on the left by default): seven tabs. **Enhance** builds processing chains.
   **Authenticate** runs analyses. **Measure** takes heights, distances and speeds. **Video & sync**
-  extracts clips and synchronises cameras (see 13). **Detect & redact** finds objects and plates
-  and makes redacted copies (see 14). **Case** holds case details, custody, search, export
+  extracts clips and synchronises cameras (see 13). **Redact** makes redacted copies (see 14). **Case** holds case details, custody, search, export
   packages and batch conversion (see 15 and 16). **Audit & review** shows the log and runs the
   independent review. Click **⇄** to move the tools panel to the other side; Lucida remembers
   your choice.
@@ -123,8 +122,15 @@ The case list is the first page. When you open a case the screen has four parts:
 To make room for the image, hide a side panel with **‹** or **›** at its top corner. A thin bar
 stays at the edge; click it to bring the panel back. Lucida remembers which panels you hid.
 
-Many buttons are icons or short words. Hover any button to see what it does, and hover the **ⓘ**
-marks for explanations.
+Many buttons are icons or short words. Hover any button to see what it does.
+
+**Help icons.** Every function has a small **?** next to it: each panel and section, each tab,
+the viewer's tools, each filter in the **+ Add filter** list and each of its settings, each
+analysis, each measurement method, and the frame strip. Click **?** (or focus it with **Tab** and
+press **Enter**) to open a card that says what the function does and how to operate it, step by
+step, with its settings and cautions. **Read more** at the bottom of the card opens the section of
+this manual (or of the algorithm guide) that covers it in full. **Esc**, **✕** or a click elsewhere
+closes the card.
 
 ---
 
@@ -366,8 +372,9 @@ rendered output hash.
    or a box on the image (Crop, Perspective correction, Stabilise and others), the viewer goes
    straight into drawing mode for it (see 7.3 and 7.5).
 3. Below the step list, set its parameters. Numbers have a slider and a box; choices have a
-   drop-down. The preview updates as you change them. Click the filter's name (**ⓘ**) above the
-   parameters to read its description and reference; hover a parameter's **ⓘ** for its help.
+   drop-down. The preview updates as you change them. Click **?** next to the filter's name above the
+   parameters to read its description, how to use it and its reference; click a parameter's **?**
+   for its help.
 4. Each step in the list has:
    - a **checkbox** to switch it off and on without removing it;
    - **↑** and **↓** to move it;
@@ -685,7 +692,7 @@ viewer. Each result shows:
 | Camera-pipeline traces | Look for demosaicing traces (camera capture) and resampling (resized or rotated). | Traces present are consistent with a camera at this resolution. Their absence means little after JPEG or resizing. |
 | Generated-image detector (GAN and diffusion) | Screen an image for being made entirely by an AI generator (Stable Diffusion, FLUX, DALL-E, Midjourney, GANs). Bundled; runs on the GPU when available. | Score 0.5 or more: consistent with generated; 0.2 to 0.8 is uncertain. Screening, never proof. In testing on 20 generators it had never seen, it caught 84 % of generated images with 0.4 % false alarms, but only 35-65 % for Adobe Firefly, Midjourney 6.1 and Ideogram 2, and fewer after JPEG re-saving or down-scaling. Newer generators can be missed, and a generated object pasted into a real photo is usually not detected. |
 | Learned AI-image detector | Run a further detector your lab installed (for example one trained on newer generators). | Available only when installed. A score to weigh with the others, never proof. |
-| Face-swap and face-edit checks | Compare each face's noise and detail with its surroundings. | z of 4 or more: the face differs more than almost any other region does. Faces under 40 pixels between the eyes give weak results. Mark faces the detector misses. |
+| Face-swap and face-edit checks | Compare each face's noise and detail with its surroundings. | Each face gets a score from 0 to 1.0 and a result: TRUE (score 0.50 or more, face-swap or face-edit indicated) or FALSE. Under 0.20 consistent, 0.20-0.50 within the image's own variation, 0.50-0.80 a clear difference, over 0.80 a strong one. The score measures inconsistency, not the probability of manipulation. Faces under 40 pixels between the eyes give weak results. Mark faces the detector misses. |
 | Shadow consistency | Test whether one light casts every shadow. Open ⚙, **Pick on image**, then click a shadow point and the object point casting it, for each shadow (at least two). | Green region: where the light can be. **Inconsistent** names the smallest set of shadows that conflict (red in the map) and the tolerance the conflict holds to; report that tolerance. Use clear shadow-object pairs only. In testing there were no false alarms on consistent scenes, and a shadow from a light 20° off was caught in 84 % of cases (about half at 10°, rarely at 5°). **Consistent** does not show the image is authentic. |
 | Reflection consistency | Test reflections in one flat mirror, window or water: click an object point, then the same point in the reflection. | As for shadows; curved or rippled surfaces are not supported. |
 | Perspective consistency | Test whether lines parallel in the scene (building edges, kerbs, shelves) meet at one vanishing point: click two points along each line. | One direction per run. Lens distortion bends lines; correct it first. |
@@ -791,7 +798,7 @@ The **Audit** tab shows:
 
 - **The hash chain status**: "✓ Log intact · n entries" or, if the log has been altered,
   "Hash chain BROKEN at entry n".
-- **Independent review** (hover **ⓘ** for what it checks): click **Run reviewer** (or **Review again**). The reviewer re-hashes the
+- **Independent review** (click **?** for what it checks): click **Run reviewer** (or **Review again**). The reviewer re-hashes the
   originals, checks the audit log, re-runs every rendered chain twice from the originals, re-runs
   analyses and measurements and compares hashes, checks the AI model files, and flags generative,
   unjustified or unaccepted steps. It reports **PASS**, **WARN** (points the report must explain)
@@ -870,52 +877,21 @@ metre). If the distances differ a lot, prefer an event or the brightness method.
 
 ---
 
-## 14. Detection, plates and redaction
+## 14. Redaction
 
-Open the **Detect & redact** tab. Everything here runs on this computer; nothing is sent out.
-The line at the top shows the hardware profile, which decides the detector size and how many
-frames are examined (see 16.3).
+Open the **Redact** tab. Everything here runs on this computer; nothing is sent out.
 
-### 14.1 Detecting and tracking objects
-
-Choose the classes (for example `car,person`), the minimum score and whether to read plates, and
-click **Run detection**. On video, detections are joined into tracks. **Show boxes at frame**
-draws them on the current frame.
-
-A track number only means the boxes overlapped from frame to frame. Mark each track **✓**
-(confirmed) or **✕** (rejected); tracks can be merged and split through the API when the tracker
-swapped or split them. **⤓ CSV** exports the tracks.
-
-### 14.2 Reviewing plate readings
-
-Each plate reading appears in the **Plate review queue** with the rectified plate image, the
-machine's best reading, its confidence and the alternatives. Nothing counts until you act:
-
-- **Confirm** if the reading is right;
-- type the right text and **Correct** (the machine reading is kept in the record);
-- **Reject** if the plate cannot be read.
-
-The queue shows the selected item; tick **show every item in the case** to see all. Search plates
-with `*` (any characters) and `?` (one character), for example `12*67`; each hit says whether it
-matched the reviewed text or a machine reading. Small or blurred plates are often unreadable by
-the machine; read them yourself or reject them.
-
-### 14.3 Redacting a video or image
-
-1. Add regions: **+ Box** adds a rectangle held from the current frame; **▦** next to a track
-   adds a region that follows that track; **▭** next to a vehicle track covers only its plate
-   zone (the lower middle of the vehicle box). Tick **faces (auto)** and **plates (auto)** to
-   find faces and plates on every frame.
+1. Add regions: **+ Box** adds a rectangle held from the current frame. Tick **faces (auto)** to
+   find and cover faces on every frame.
 2. Choose the method (pixelate, blur or solid) and, for video, the audio (keep, mute or remove).
 3. **Preview frame** shows the current frame redacted.
 4. **Render redacted copy** makes a new, linked item and checks every frame of it: that no frame
-   was lost, that each region is really obscured, that the face and plate detectors find nothing
-   uncovered, and that the audio is as asked.
+   was lost, that each region is really obscured, that the face detector finds nothing uncovered,
+   and that the audio is as asked.
 
-The check reports problems; it does not prove the copy is safe. Detectors miss small or turned
-faces and some plates, and they also flag things that are not plates (road markings). Always play
-the redacted copy through before release. The **▭** plate zone is a fixed estimate; check it on
-vehicles seen from the side.
+The check reports problems; it does not prove the copy is safe. The face detector misses small or
+turned faces, and plates, signs and other details are covered only by the boxes you draw. Always
+play the redacted copy through before release.
 
 ---
 
@@ -978,10 +954,9 @@ success.
 
 ### 16.3 Hardware profile
 
-Detection, plate reading and batch conversion adapt to the computer: **light**, **standard** or
-**high**, chosen from the processor, memory and graphics card. The profile only changes how much
-work is done (detector size, how many frames are examined, how many files are converted at once).
-It is recorded with every run. An administrator can force one with `FORENSIC_PROFILE`. Image
+Batch conversion adapts to the computer: **light**, **standard** or **high**, chosen from the
+processor, memory and graphics card. The profile only changes how many files are converted at
+once. An administrator can force one with `FORENSIC_PROFILE`. Image
 filters do not depend on the profile: they give the same result on every computer.
 
 ---
@@ -1200,14 +1175,14 @@ with the lab's validation records.
 | Exposure | Video range to full range | Stretches washed-out 16-235 "video range" footage to full black and white. |
 | Exposure | Low-light enhancement (illumination map) | Lifts dark areas much more than bright ones, keeping colour; for unevenly lit night scenes. |
 | Colour | Colour balance | Channel gains, or automatic grey world. |
-| Colour | Greyscale / channel | Luma, or one colour channel. |
+| Colour | Greyscale / colour channel | Luma (greyscale), or a colour: keep only that colour, remove it, or show its channel as grey. |
 | Colour | Invert | Negative. |
 | Geometry | Crop | Keeps a rectangle; exact copy. |
 | Geometry | Rotate | By any angle; 90° steps are exact. |
 | Geometry | Flip | Mirror horizontally or vertically. |
 | Geometry | Resize | Scale with a chosen interpolation. |
 | Geometry | Correct aspect ratio | Restore the display ratio of non-square-pixel footage. |
-| Geometry | Perspective correction | View a flat object front-on from four corners. |
+| Geometry | Perspective correction | View a flat object front-on from four corners; keeps the whole picture unless you tick "Crop to the marked area". |
 | Geometry | Lens distortion | Remove barrel or pincushion distortion. |
 | Geometry | Deinterlace | Separate the two fields of interlaced video. |
 | Denoise | Median filter | Removes speckle and impulse noise. |
@@ -1230,6 +1205,8 @@ with the lab's validation records.
 | AI-assisted | AI super resolution (single image) | Enlarges with a small neural network (FSRCNN/ESPCN); generative, illustrative only. |
 | AI-assisted | AI enhance and enlarge (Real-ESRGAN) | Cleans and enlarges 1-4x, much sharper on CCTV but invents more; generative, illustrative only. |
 | AI-assisted | Redact detected faces | Pixelates, blurs or blanks faces for disclosure. |
+| Annotate | Annotation | Arrow, line, rectangle, circle, text, or an enlarged copy (zoom) of an area; one step per mark. |
+| Annotate | Measurement | Lengths (pixels, or real units from a reference of known length) and angles, written on the picture; add it after the steps that change the picture. |
 
 ### Analyses
 

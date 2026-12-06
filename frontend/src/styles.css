@@ -332,7 +332,6 @@ button.danger:hover:not(:disabled) { background: #7a2525; }
 .generative-banner { padding: 6px 8px; cursor: help; }
 .node-info summary { cursor: pointer; padding: 4px 0; }
 .node-detail { display: flex; flex-direction: column; gap: 8px; }
-.help-dot { color: var(--muted); cursor: help; }
 .filter-menu input { width: 100%; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0 12px; }
 .planner { margin-top: 12px; }
@@ -435,7 +434,7 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1p
 }
 .tabs .tab-swap { flex: none; color: var(--muted); }
 
-/* Platform panels (case, video & sync, detect & redact, batch) */
+/* Platform panels (case, video & sync, redact, batch) */
 .pp { display: flex; flex-direction: column; gap: 6px; }
 .pp-section { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .pp-section > summary { cursor: pointer; list-style: none; }
@@ -452,9 +451,6 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1p
 .pp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .pp-table td { padding: 2px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .pp-img { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; image-rendering: pixelated; }
-.pp-plate { display: flex; gap: 8px; align-items: flex-start; border-bottom: 1px solid var(--line); padding: 4px 0; }
-.pp-plate img { width: 120px; border: 1px solid var(--line); border-radius: 3px; image-rendering: pixelated; }
-.pp-plate > div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .pp-timeline { display: flex; flex-direction: column; gap: 3px; }
 .pp-tl-row { display: flex; align-items: center; gap: 6px; }
 .pp-tl-label { width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -471,3 +467,59 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1p
 .account { position: relative; }
 .account-menu { position: absolute; right: 0; top: 100%; z-index: 50; display: flex; flex-direction: column; gap: 6px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; min-width: 140px; }
+
+/* Face-swap and face-edit checks: 0-1.0 score and TRUE / FALSE result */
+.face-view { margin: 6px 0; }
+.face-verdict { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; margin-bottom: 8px; }
+.face-verdict b { font-size: 15px; }
+.face-verdict-label { color: var(--muted); flex: 1; }
+.face-verdict.low { border-left-color: var(--ok); }
+.face-verdict.mid { border-left-color: var(--warn); }
+.face-verdict.high { border-left-color: var(--bad); }
+.face-result.low { color: var(--ok); }
+.face-result.mid { color: var(--warn); }
+.face-result.high { color: var(--bad); }
+.score-scale { margin: 4px 4px 14px; }
+.score-track { position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--ok) 0%, var(--warn) 50%, var(--bad) 100%); opacity: 0.85; margin-top: 18px; }
+.score-threshold { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+.score-mark { position: absolute; top: -18px; transform: translateX(-50%); font-size: 10.5px; font-weight: 600; }
+.score-mark::after { content: ""; position: absolute; left: 50%; top: 14px; width: 2px; height: 12px; background: currentColor; }
+.score-ticks { position: relative; display: flex; justify-content: space-between; margin-top: 2px; }
+.score-ticks span[style] { position: absolute; transform: translateX(-50%); }
+.score-cell { display: flex; align-items: center; gap: 6px; }
+.score-bar { position: relative; display: inline-block; width: 60px; height: 8px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.score-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+.score-fill.low { background: var(--ok); }
+.score-fill.mid { background: var(--warn); }
+.score-fill.high { background: var(--bad); }
+.face-table { width: 100%; }
+.face-table th, .face-table td { text-align: left; vertical-align: top; }
+
+/* Help icons: a small "?" beside every function; click it for how to operate the function. */
+.help-tip {
+  display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; margin: 0 3px; border-radius: 50%;
+  border: 1px solid #3a4452; color: var(--muted); font-size: 10px; font-weight: 700; line-height: 1; cursor: pointer;
+  user-select: none; vertical-align: middle; background: transparent;
+}
+.help-tip:hover, .help-tip.open, .help-tip:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+.help-card {
+  position: fixed; z-index: 200; width: min(380px, calc(100vw - 16px)); max-height: min(70vh, 560px); display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid #3a4452; border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  font-size: 12.5px; line-height: 1.5; font-weight: normal; text-align: left; white-space: normal; color: var(--text); cursor: default;
+}
+.help-card-title { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px 12px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--line); }
+.help-card-title button.icon { padding: 0 6px; }
+.help-card-body { padding: 8px 12px; overflow: auto; }
+.help-card-body p { margin: 0 0 8px; }
+.help-card-body ol, .help-card-body ul { margin: 0 0 8px; padding-left: 18px; }
+.help-card-body li { margin-bottom: 3px; }
+.help-card-head { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin: 6px 0 4px; }
+.help-card-params { margin: 0 0 8px; }
+.help-card-params > div { margin-bottom: 4px; }
+.help-card-params dt { font-weight: 600; }
+.help-card-params dd { margin: 0 0 0 10px; color: var(--muted); }
+.help-card-foot { padding: 6px 8px 8px; border-top: 1px solid var(--line); }
+.filter-chip { display: inline-flex; align-items: center; }
+.help-tip { align-self: center; }
+.detectors-head { display: flex; align-items: center; margin: 4px 0 2px; }
+.node-info summary .help-tip { margin-left: 6px; }

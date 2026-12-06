@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { FrameInfo } from "../types";
+import { HelpTip } from "./HelpTip";
 
 const COLORS: Record<string, string> = { I: "#e5484d", P: "#3e9bff", B: "#46a758" };
 
@@ -62,6 +63,7 @@ export function FrameStrip({ frames, current, range, onSeek, onSetStart, onSetEn
         </span>
         {onSetStart && <button onClick={onSetStart} title="Start the chain's frame range here">[ In</button>}
         {onSetEnd && <button onClick={onSetEnd} title="End the chain's frame range here">Out ]</button>}
+        <HelpTip topic="frameStrip" />
         {range && range.end > range.start && (
           <span className="muted small" title="Frame range used by the chain">
             {range.start}–{range.end} ({range.end - range.start + 1})

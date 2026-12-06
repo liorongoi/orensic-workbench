@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchPreview, urls } from "../api";
-import { cropBoxOnSource, cropPosition, framingGraph, isBoxParam } from "../crop";
+import { cropBoxOnSource, cropPosition, framingGraph, isBoxParam, pickCount } from "../crop";
 import { bridge, keyOf, onCommand, openWindow, type Command, type OfferedFile } from "../desktop";
 import type {
   AnalysisRun,
@@ -25,12 +25,13 @@ import { AuditPanel } from "./AuditPanel";
 import { AuthPanel } from "./AuthPanel";
 import { ChainEditor } from "./ChainEditor";
 import { ConvertPanel, RecorderTimingPanel } from "./ConvertPanel";
-import { BatchPanel, CasePanel, IntelPanel, VideoPanel } from "./PlatformPanels";
+import { BatchPanel, CasePanel, RedactionPanel, VideoPanel } from "./PlatformPanels";
 import { CODEC_VIEW_CODECS, CodecBar, describeBlock } from "./CodecBar";
 import { FrameStrip } from "./FrameStrip";
 import { MEASURE_FIELDS, MeasurePanel, type PointFields } from "./MeasurePanel";
 import { PlannerPanel } from "./PlannerPanel";
 import { Viewer, type Overlay } from "./Viewer";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   caseId: string;
@@ -49,10 +50,10 @@ const clampWidths = (w: Widths): Widths => ({
   right: Math.round(Math.min(760, Math.max(280, w.right))),
 });
 
-type Tab = "enhance" | "authenticate" | "measure" | "video" | "intel" | "case" | "audit";
-const TABS: Tab[] = ["enhance", "authenticate", "measure", "video", "intel", "case", "audit"];
+type Tab = "enhance" | "authenticate" | "measure" | "video" | "redact" | "case" | "audit";
+const TABS: Tab[] = ["enhance", "authenticate", "measure", "video", "redact", "case", "audit"];
 const TAB_LABEL: Record<Tab, string> = {
-  enhance: "Enhance", authenticate: "Authenticate", measure: "Measure", video: "Video & sync", intel: "Detect & redact",
+  enhance: "Enhance", authenticate: "Authenticate", measure: "Measure", video: "Video & sync", redact: "Redact",
   case: "Case", audit: "Audit & review",
 };
 type ExtPick = { field: string; count: number };
@@ -460,8 +461,8 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
       case "tab-video":
         showTab("video");
         break;
-      case "tab-intel":
-        showTab("intel");
+      case "tab-redact":
+        showTab("redact");
         break;
       case "tab-case":
         showTab("case");
@@ -764,7 +765,8 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
       return;
     }
     setView({ kind: "chain" });
-    setPicking({ nodeId, param: p.name, count: p.count ?? (p.name === "roi" ? 2 : undefined) });
+    const target = draft?.nodes.find((n) => n.id === nodeId);
+    setPicking({ nodeId, param: p.name, count: pickCount(target?.filter, p, target?.params) });
     setCrop(null);
     setFullImage(false);
     if (!draft) return;
@@ -903,6 +905,12 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
   } else if (tab === "enhance" && mpoints.plan_roi?.length) {
     overlays.push({ points: mpoints.plan_roi, color: "#3fe08a", mode: "rect", label: "planner region" });
   }
+  // Lines being measured are drawn as separate segments (each pair of clicks), not as one path.
+  const pickingLines = !!picking && picking.param === "lines";
+  if (pickingLines && pickPoints?.length) {
+    overlays.push({ points: pickPoints, color: "#ffcf3f", mode: "segments" });
+    overlays.push({ points: pickPoints, color: "#ffcf3f", mode: "points" });
+  }
   const extHint = extPick
     ? `Click on the image: ${extPick.field.replace(/_/g, " ")} (${mpoints[extPick.field]?.length ?? 0}/${extPick.count}). Esc to stop.`
     : null;
@@ -1017,10 +1025,12 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
         >
           <div className="panel-title">
             Evidence <span className="count">{evidence.length || ""}</span>
+            <HelpTip topic="evidence" />
             <span className="spacer" />
             <button onClick={runTriage} className="small-btn" disabled={triageBusy || !evidence.length} title="Smart Report on every item: where to look first">
               {triageBusy ? "Triage…" : "Triage"}
             </button>
+            <HelpTip topic="triage" />
             <button onClick={chooseEvidence} className="primary small-btn" title="Add images or video (Ctrl+O, or drop files here)">
               + Add
             </button>
@@ -1081,6 +1091,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               <a className="button" href={urls.original(ev.id)} download title="Download the original file">
                 ⤓ Original
               </a>
+              <HelpTip topic="evidenceActions" />
             </div>
           )}
           {ev && catalogue && !ev.derived_from && (ev.media_type === "container" || PROPRIETARY.has(ev.probe.identified?.family ?? "") || ["h264", "hevc"].includes(ev.probe.format ?? "")) && (
@@ -1101,6 +1112,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               <button className="link small" onClick={() => setShowRemoved((v) => !v)}>
                 {showRemoved ? "Hide" : "Show"} removed ({removed.length})
               </button>
+              <HelpTip topic="removedEvidence" />
               {showRemoved && (
                 <ul className="removed-list">
                   {removed.map((r) => (
@@ -1143,7 +1155,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
           busyLabel={view.kind === "chain" && tab === "enhance" && selName ? `Applying ${selName}` : undefined}
           error={codecOn ? codecInfo.error : view.kind === "chain" ? preview.error : null}
           describe={codecOn ? (x, y) => describeBlock(codecInfo.info, x, y) : undefined}
-          points={picking && !pickingBox ? pickPoints : undefined}
+          points={picking && !pickingBox && !pickingLines ? pickPoints : undefined}
           pointsClosed={picking?.param === "points"}
           pickHint={
             picking
@@ -1165,9 +1177,11 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
                     ▦ MB
                   </button>
                 )}
+                {codecOk && <HelpTip topic="macroblocks" />}
                 <button className={crop ? "active" : ""} onClick={() => startCrop(null)} title="Crop: drag a box on the image (C)">
                   ⛶ Crop
                 </button>
+                <HelpTip topic="crop" />
                 {framing && view.kind === "chain" && !crop && (
                   <button className={showFull ? "active" : ""} onClick={() => setFullImage((f) => !f)} title="Show the whole image, then click again to go back to the cropped area (G)">
                     {showFull ? "↩ Back to crop" : "⤢ Full image"}
@@ -1215,6 +1229,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               {TAB_LABEL[t]}
             </button>
           ))}
+          <HelpTip topic={`tab-${tab}`} label={TAB_LABEL[tab]} />
           <button className="icon tab-swap" onClick={() => setToolsLeft((v) => !v)}
             title={toolsLeft ? "Move the tools panel to the right" : "Move the tools panel to the left"}>
             ⇄
@@ -1243,6 +1258,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
                 <button className="icon" onClick={() => chain && setConfirm({ kind: "chain", id: chain.id, reason: "" })} disabled={!chain} title="Remove this chain">
                   🗑
                 </button>
+                <HelpTip topic="chains" />
               </div>
               {evRemovedChains.length > 0 && (
                 <div className="removed-chains">
@@ -1289,7 +1305,8 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
                     setCrop(null);
                     setExtPick(null);
                     setView({ kind: "chain" });
-                    setPicking({ nodeId, param: p.name, count: p.count ?? (p.name === "roi" ? 2 : undefined) });
+                    const target = draft?.nodes.find((n) => n.id === nodeId);
+                    setPicking({ nodeId, param: p.name, count: pickCount(target?.filter, p, target?.params) });
                   }}
                   drawingCrop={!!crop?.nodeId && crop.nodeId === selected}
                   onSave={save}
@@ -1411,7 +1428,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               }}
             />
           )}
-          {(tab === "video" || tab === "intel" || tab === "case") && (() => {
+          {(tab === "video" || tab === "redact" || tab === "case") && (() => {
             const common = {
               caseId, ev: ev ?? null, evidence, frame,
               onEvidence: async (c: Evidence) => {
@@ -1422,7 +1439,7 @@ export function Workspace({ caseId, filters, analyses, evidence: initialEvidence
               onChanged: () => setAuditKey((k) => k + 1),
             };
             if (tab === "video") return ev && ev.media_type !== "container" ? <VideoPanel key={ev.id} {...common} /> : null;
-            if (tab === "intel") return ev && ev.media_type !== "container" ? <IntelPanel key={ev.id} {...common} /> : null;
+            if (tab === "redact") return ev && ev.media_type !== "container" ? <RedactionPanel key={ev.id} {...common} /> : null;
             return (
               <>
                 <CasePanel {...common} />

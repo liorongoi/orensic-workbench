@@ -66,10 +66,6 @@ def test_platform_endpoints(client, video_path, jpeg_path):
     d = c.post(f"/api/evidence/{vid['id']}/documents", json={"kind": "redaction", "doc": doc}).json()
     red = c.post(f"/api/documents/{d['id']}/render", json={"codec": "ffv1"}).json()
     assert red["conversion"]["verification"]["ok"]
-    # plates: manual add then review
-    p = c.post(f"/api/evidence/{img['id']}/plates", json={"frame": 0, "corners": [[80, 60], [200, 60], [200, 120], [80, 120]]}).json()
-    assert p["status"] == "unreviewed"
-    assert c.post(f"/api/plates/{p['id']}/review", json={"action": "reject"}).json()["status"] == "rejected"
     # export package
     ex = c.post(f"/api/cases/{case['id']}/exports", json={"evidence_ids": [img["id"]], "purpose": "test"}).json()
     pkg = c.get(f"/api/exports/{ex['export_id']}/package.zip").content

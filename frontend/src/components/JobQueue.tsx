@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Job, JobOverview, User } from "../types";
+import { HelpTip } from "./HelpTip";
 
 const POLL_MS = 2000;
 
@@ -89,6 +90,7 @@ export function JobQueue({ me }: { me: User }) {
         {running > 0 && <span className="jobq-count run">{running}</span>}
         {waiting > 0 && <span className="jobq-count wait">{waiting}</span>}
       </button>
+      <HelpTip topic="jobs" />
       {open && view && (
         <div className="jobq-drawer">
           <div className="jobq-head">

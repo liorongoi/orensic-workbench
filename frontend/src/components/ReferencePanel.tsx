@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { CameraReference, Evidence } from "../types";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   caseId: string;
@@ -22,7 +23,7 @@ export function ReferencePanel({ caseId, evidence, references, onCreated }: Prop
   return (
     <div className="references">
       <div className="detector-head">
-        <b>Camera references</b>
+        <b>Camera references</b> <HelpTip topic="references" />
         <span className="spacer" />
         <button onClick={() => setOpen(!open)}>{open ? "Cancel" : "New reference"}</button>
       </div>

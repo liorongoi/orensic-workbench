@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Evidence, Graph, PlanResult } from "../types";
+import { HelpTip } from "./HelpTip";
 
 interface Props {
   caseId: string;
@@ -67,6 +68,7 @@ export function PlannerPanel(props: Props) {
     <details className="planner">
       <summary>
         <b>Planner</b> <span className="muted small" title="Proposes chains for a goal; you accept or discard them">suggest a chain</span>
+        <HelpTip topic="planner" />
       </summary>
       <input placeholder="Goal, e.g. make the plate readable" value={goal} onChange={(e) => setGoal(e.target.value)} />
       <div className="row">

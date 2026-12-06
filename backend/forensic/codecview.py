@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 from collections import deque
 from pathlib import Path
 
@@ -50,6 +51,21 @@ SYMBOL = {
 CODE = {s: KIND_INDEX[k] for s, k in SYMBOL.items()}
 OTHER = KIND_INDEX["other"]
 CELL = re.compile(r"(\d+)([^\s\d])")
+PREFIX = re.compile(r"(\[[^\[\]]*\]) ?")
+ROW_LABEL = re.compile(r"^\d+\s+(?=\d)")
+CELL_TEXT = re.compile(r"\d+[^\s\d]{1,3}")
+# What may remain of a grid row once its cells are taken out: spaces and the segmentation / interlace marks
+# that follow a blank one ("34< |" is "<", no segmentation, interlaced).
+GRID_REST = re.compile(r"[\s+\-|=]*")
+# FFmpeg 6 prints each cell as two separate log calls: the QP ("%2d"), then the type with its segmentation
+# and interlace marks ("%c%c%c", "d  " or "X+="). Another thread's message can land between any two of them, even
+# with no "[...]" prefix ("34EOF while reading input", then "d  34d ..." on the next line). When a piece is
+# not a clean row, it is read one call at a time, from where the last piece stopped, up to the first text
+# that cannot be the next call; the rest is the other thread's message.
+CALLS = (
+    re.compile(r" \d|\d{2,3}"),
+    re.compile(r"[PAiIdDgGS<>X?][+\-| ?][=| ?]"),
+)
 # Forward and backward motion-vector arrow colours.
 MV_FWD = (255, 236, 120)
 MV_BWD = (90, 230, 255)
@@ -64,26 +80,129 @@ def qp_range(codec: str | None) -> tuple[int, int]:
     return (0, 51) if codec == "h264" else (1, 31)
 
 
+BLOCK_ATTEMPTS = 3
+# Raw elementary-stream formats for the codecs whose decoder never prints the grid of the file's last frame:
+# MPEG-1/2, MPEG-4 Part 2 and H.263 hold their last reference picture back until the next one arrives, and at
+# the end of the file it is output without its debug print. (MS-MPEG-4 has no raw format and is left as it is.)
+RAW_FORMATS = {"mpeg1video": "mpeg1video", "mpeg2video": "mpeg2video", "mpeg4": "m4v", "h263": "h263", "h263p": "h263"}
+# How much of the stream's start is appended after its end, so the held-back last picture is pushed out by a
+# following one and printed like any other: comfortably more than a sequence header and the first picture.
+RESTART_BYTES = 4 << 20
+# Packets read past the last frame wanted: more than any decoder holds back for reordering (H.264 at most 16).
+REORDER_MARGIN = 32
+# The decoder logs of the last few attempts that lost part of a grid, kept so a failure can be traced.
+TORN_LOGS: deque[str] = deque(maxlen=3)
+
+
 def blocks(path: Path, settings: Settings, start: int, count: int, width: int, height: int) -> dict[int, dict]:
     """Macroblock classes and QP for frames start..start+count-1, keyed by frame number.
 
     Each value holds ``type`` (picture type), ``kinds`` (uint8 grid of KINDS indices) and ``qp``
     (uint8 grid). The decoder prints every frame from the first, so earlier frames are only counted.
+
+    FFmpeg's other threads print into the decoder's grid at random, and now and then a piece of a row is
+    lost. A frame that comes out with the wrong number of macroblock rows is decoded again (at most
+    BLOCK_ATTEMPTS times in all); if it never comes out whole, the last grid read is kept.
     """
+    mbh = (height + MB - 1) // MB
+    whole = {mbh, mbh // 2, (mbh + 1) // 2}  # field-coded pictures report half the rows
+    out: dict[int, dict] = {}
+    for _ in range(BLOCK_ATTEMPTS):
+        log: list[str] = []
+        got = _decode_blocks(path, settings, start, count, width, log)
+        torn = sorted(k for k, v in got.items() if v["kinds"].shape[0] not in whole)
+        if torn:
+            TORN_LOGS.append(f"frames {torn}:\n" + "".join(log))
+        for k, v in got.items():
+            if k not in out or out[k]["kinds"].shape[0] not in whole:
+                out[k] = v
+        if all(v["kinds"].shape[0] in whole for v in out.values()) and len(out) >= len(got):
+            break
+    if any(k not in out for k in range(start, start + count)):
+        for k, v in _held_back_frames(path, settings, start, count, width, out).items():
+            out.setdefault(k, v)
+    return out
+
+
+def _held_back_frames(path: Path, settings: Settings, start: int, count: int, width: int, have: dict[int, dict]) -> dict[int, dict]:
+    """The grids the decoder never printed because it held the frame back until the end of the file.
+
+    The video stream is copied (not re-encoded) into its raw elementary-stream format, and the stream's own
+    start is appended after its end, so the decoder outputs the held-back picture normally when the next one
+    begins. Frames are still counted from the start of the stream, so the numbering is the same. The result is
+    used only if every frame both decodes report agrees in type and QP; otherwise nothing is added.
+    """
+    try:
+        codec = subprocess.run(
+            [settings.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+             "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, timeout=60,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    fmt = RAW_FORMATS.get(codec)
+    if not fmt:
+        return {}
+    with tempfile.TemporaryDirectory(prefix="lucida-mb-") as tmp:
+        raw = Path(tmp) / f"video.{fmt}"
+        bsf = ["-bsf:v", "mpeg4_unpack_bframes"] if codec == "mpeg4" else []
+        try:
+            done = subprocess.run(
+                [settings.ffmpeg, "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-c:v", "copy", *bsf,
+                 "-f", fmt, str(raw)],
+                capture_output=True, timeout=600,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if done.returncode != 0 or not raw.exists() or raw.stat().st_size == 0:
+            return {}
+        with open(raw, "rb") as f:
+            head = f.read(RESTART_BYTES)
+        with open(raw, "ab") as f:
+            f.write(head)
+        try:
+            got = _decode_blocks(raw, settings, start, count, width)
+        except MediaError:
+            return {}
+    for k, v in have.items():
+        g = got.get(k)
+        if g is not None and (g["type"] != v["type"] or g["qp"].shape != v["qp"].shape or (g["qp"] != v["qp"]).any()):
+            return {}
+    return got
+
+
+def _decode_blocks(
+    path: Path, settings: Settings, start: int, count: int, width: int, log: list[str] | None = None
+) -> dict[int, dict]:
     mbw = (width + MB - 1) // MB
+    # The grid is read from ffprobe, not ffmpeg. Since FFmpeg 7 the ffmpeg tool runs its demuxer, decoder,
+    # filters and muxer in separate threads, all logging to the same stderr, and when the run stops (at the frame
+    # limit or the end of the file) their messages land inside the decoder's grid and rows are lost; on the CI's
+    # FFmpeg 8 the same frame came out short on every retry. ffprobe reads and decodes in one thread, so nothing
+    # else prints while the decoder prints a grid. "-threads 1" also keeps the decoder itself single-threaded.
+    # -debug turns the log up to debug level. "repeat" keeps identical rows that would otherwise be folded into
+    # "Last message repeated n times". The decoder prints grids in display order, so packets are read past the last
+    # frame wanted (REORDER_MARGIN) to be sure every frame up to it has been output; later frames are not kept.
     cmd = [
-        settings.ffmpeg, "-nostdin", "-hide_banner", "-nostats", "-threads", "1", "-debug", "mb_type+qp",
-        "-i", str(path), "-map", "0:v:0", "-frames:v", str(start + count), "-f", "null", "-",
+        settings.ffprobe, "-hide_banner", "-loglevel", "repeat+debug", "-threads", "1", "-debug", "mb_type+qp",
+        "-select_streams", "v:0", "-show_entries", "frame=pict_type", "-of", "csv",
+        "-read_intervals", f"%+#{start + count + REORDER_MARGIN}", str(path),
     ]
+    last = start + count - 1
     out: dict[int, dict] = {}
     n = -1
     cur: dict | None = None
-    rows: list[tuple[list[int], list[int]]] = []
+    cells: list[tuple[str, str]] = []
+    call, qp = 0, ""  # the next FFmpeg 6 call expected (index into CALLS), and the QP read before it
 
     def close():
-        if cur is not None and rows:
-            cur["kinds"] = np.array([r[0] for r in rows], np.uint8)
-            cur["qp"] = np.array([r[1] for r in rows], np.uint8)
+        # Other FFmpeg threads (filters, muxer) log at the same time and can break a row in two, so the cells of a
+        # frame are gathered across lines and cut into rows of exactly one cell per macroblock column.
+        full = len(cells) // mbw * mbw
+        if cur is not None and full and n <= last:
+            rows = [cells[i : i + mbw] for i in range(0, full, mbw)]
+            cur["kinds"] = np.array([[CODE.get(t, OTHER) for _, t in r] for r in rows], np.uint8)
+            cur["qp"] = np.array([[min(255, int(q)) for q, _ in r] for r in rows], np.uint8)
             out[n] = cur
 
     tail: deque[str] = deque(maxlen=8)
@@ -91,21 +210,41 @@ def blocks(path: Path, settings: Settings, start: int, count: int, width: int, h
     try:
         for raw in proc.stderr:
             line = raw.decode("latin-1")
+            if log is not None:
+                log.append(line)
             m = re.search(r"New frame, type: (\w)", line)
             if m:
                 close()
                 n += 1
                 cur = {"type": m.group(1)} if n >= start else None
-                rows = []
+                cells = []
+                call, qp = 0, ""
                 continue
-            if cur is None or not line.startswith("[") or "] " not in line:
+            if cur is None:
                 tail.append(line.strip())
                 continue
-            cells = CELL.findall(line.split("] ", 1)[1])
-            # A row has exactly one cell per macroblock column; anything else is other log output.
-            if len(cells) != mbw:
-                continue
-            rows.append(([CODE.get(t, OTHER) for _, t in cells], [min(255, int(q)) for q, _ in cells]))
+            # Split the line at every "[...]" log prefix and keep the pieces that are nothing but grid cells: a
+            # decoder row (FFmpeg 8 logs a row in one message; FFmpeg 6 logs it cell by cell, so another thread's
+            # message can interrupt it). The prefix's wording differs between versions, so it is not relied on.
+            for raw_piece in PREFIX.split(line.rstrip("\r\n")):
+                # FFmpeg 8 starts each row with its pixel row number ("112 30d  30>  ..."); FFmpeg 6 does not.
+                t = ROW_LABEL.sub("", raw_piece.strip())
+                if not t or PREFIX.fullmatch(t + " "):
+                    continue
+                found = CELL.findall(t)
+                if found and GRID_REST.fullmatch(CELL_TEXT.sub("", t)):
+                    cells.extend(found)
+                    call, qp = 0, ""
+                    continue
+                pos = 0
+                while pos < len(raw_piece) and (c := CALLS[call].match(raw_piece, pos)):
+                    if call == 0:
+                        qp = c.group().strip()
+                    elif call == 1:
+                        cells.append((qp, c.group()[0]))
+                    call, pos = 1 - call, c.end()
+                if raw_piece[pos:].strip():
+                    tail.append(raw_piece[pos:].strip())
         close()
     finally:
         proc.stderr.close()

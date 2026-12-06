@@ -87,7 +87,13 @@ export default function HelpPage() {
 
   useEffect(() => {
     document.title = `${doc.title} · Lucida`;
-    const el = route.anchor ? document.getElementById(route.anchor) : null;
+    // A help icon may give only the start of a heading id ("121-error-level"), so the link keeps
+    // working when the rest of the heading is reworded.
+    const el = route.anchor
+      ? document.getElementById(route.anchor) ??
+        body.current?.querySelector<HTMLElement>(`[id^="${CSS.escape(route.anchor)}"]`) ??
+        null
+      : null;
     if (el) el.scrollIntoView();
     else body.current?.scrollTo(0, 0);
   }, [doc, route.anchor, html]);
