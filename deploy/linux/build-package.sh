@@ -173,7 +173,9 @@ cp "$repo/deploy/windows/launcher/workbench_launcher.py" "$payload/launcher/"
 install -m 0755 "$here/lucida" "$payload/bin/lucida"
 install -m 0755 "$here/check-server.sh" "$payload/bin/check-server.sh"
 install -m 0755 "$here/uninstall.sh" "$payload/uninstall.sh"
+install -m 0755 "$here/uninstall-user.sh" "$payload/uninstall-user.sh"
 cp "$here/lucida.service" "$payload/systemd/lucida.service"
+cp "$here/lucida-user.service" "$payload/systemd/lucida-user.service"
 cp "$repo/README.md" "$payload/docs/"
 cp -r "$repo/docs/." "$payload/docs/"
 "$py" -I -c "
@@ -238,11 +240,12 @@ pkg="$work/pkg" && rm -rf "$pkg" && mkdir -p "$pkg/$name"
 mv "$payload" "$pkg/$name/payload"
 install -m 0755 "$here/install.sh" "$pkg/$name/install.sh"
 install -m 0755 "$here/check-server.sh" "$pkg/$name/check-server.sh"
+install -m 0755 "$here/install-user.sh" "$pkg/$name/install-user.sh"
 cp "$here/INSTALL.txt" "$pkg/$name/INSTALL.txt"
-for g in linux-server-install.pdf linux-server-quick-install.pdf; do
+for g in linux-server-install.pdf linux-server-quick-install.pdf linux-user-install.pdf; do
   [ -f "$repo/docs/$g" ] && cp "$repo/docs/$g" "$pkg/$name/"
 done
-(cd "$pkg/$name" && sha256sum install.sh check-server.sh payload/SHA256SUMS > PACKAGE.SHA256SUMS)
+(cd "$pkg/$name" && sha256sum install.sh install-user.sh check-server.sh payload/SHA256SUMS > PACKAGE.SHA256SUMS)
 tarball="$out/$name.tar.gz"
 tar -C "$pkg" -cf - "$name" | gzip -6 > "$tarball"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")

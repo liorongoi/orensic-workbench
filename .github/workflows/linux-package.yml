@@ -80,9 +80,30 @@ jobs:
         if: failure()
         run: docker exec rhel journalctl -u lucida -n 200 --no-pager || true
 
+  # Installation without root, as the runner's ordinary account: first as a background process,
+  # then as a systemd user service (CI turns lingering on, as an administrator would once).
+  test-user:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: deploy/linux }
+      - uses: actions/download-artifact@v4
+        with: { name: Lucida-Linux-Server, path: dist }
+      - name: Install without root as a background process, upgrade, uninstall
+        run: deploy/linux/test-user-install.sh dist/*-linux-x86_64.tar.gz --service background
+      - name: Install without root as a systemd user service, upgrade, uninstall
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show-environment >/dev/null
+          deploy/linux/test-user-install.sh dist/*-linux-x86_64.tar.gz --service systemd
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, test-rhel]
+    needs: [test, test-rhel, test-user]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

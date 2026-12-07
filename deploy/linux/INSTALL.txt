@@ -2,8 +2,9 @@ Lucida for Linux servers (x86_64, NVIDIA GPU)
 =============================================
 
 Guides in this folder: linux-server-quick-install.pdf (short: a server whose
-operating system is already installed) and linux-server-install.pdf (every step
-in detail, operations and troubleshooting).
+operating system is already installed), linux-server-install.pdf (every step
+in detail, operations and troubleshooting) and linux-user-install.pdf (no root:
+everything under your own account with ./install-user.sh).
 
 This package is fully offline. It contains everything Lucida needs and makes no
 internet connection, during installation or afterwards:
@@ -24,6 +25,12 @@ In short:
      lucida-ca.crt) to each examiner PC and install it as a trusted root authority
   4. open https://<server address>:8443 in Chrome; the first visitor creates the
      administrator account
+
+Without root (no sudo): ./install-user.sh installs into your home folder
+(~/.local/opt/lucida, settings in ~/.config/lucida, case data in
+~/.local/share/lucida) and runs Lucida as a systemd user service. What needs an
+administrator (NVIDIA driver, firewall, lingering) is checked and listed, never
+changed. See linux-user-install.pdf.
 
 Useful commands afterwards:
 
