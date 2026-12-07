@@ -118,6 +118,14 @@ else
     | sed 's/.*"\(https[^"]*\)"/\1/' | sort -V | tail -1 || true)"
   ff="$downloads/ffmpeg.tar.xz"
   if [ -z "$ff_src" ] || ! curl -fsSL --retry 4 -o "$ff" "$ff_src"; then
+    # The GitHub API may be unreachable (rate limit, proxy): try the release branches by name.
+    ff_src=""
+    for v in 8.1 8.0 7.1; do
+      u="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n$v-latest-linux64-gpl-$v.tar.xz"
+      if curl -fsSL --retry 2 -o "$ff" "$u"; then ff_src="$u"; break; fi
+    done
+  fi
+  if [ -z "$ff_src" ]; then
     echo "  BtbN build not available; using $FFMPEG_FALLBACK_URL"
     ff_src="$FFMPEG_FALLBACK_URL"
     curl -fsSL --retry 4 -o "$ff" "$ff_src"
@@ -172,6 +180,7 @@ mkdir -p "$payload/launcher" "$payload/bin" "$payload/docs" "$payload/licences" 
 cp "$repo/deploy/windows/launcher/workbench_launcher.py" "$payload/launcher/"
 install -m 0755 "$here/lucida" "$payload/bin/lucida"
 install -m 0755 "$here/check-server.sh" "$payload/bin/check-server.sh"
+install -m 0755 "$here/check-prereqs.sh" "$payload/bin/check-prereqs.sh"
 install -m 0755 "$here/uninstall.sh" "$payload/uninstall.sh"
 install -m 0755 "$here/uninstall-user.sh" "$payload/uninstall-user.sh"
 cp "$here/lucida.service" "$payload/systemd/lucida.service"
@@ -241,11 +250,13 @@ mv "$payload" "$pkg/$name/payload"
 install -m 0755 "$here/install.sh" "$pkg/$name/install.sh"
 install -m 0755 "$here/check-server.sh" "$pkg/$name/check-server.sh"
 install -m 0755 "$here/install-user.sh" "$pkg/$name/install-user.sh"
+install -m 0755 "$here/check-prereqs.sh" "$pkg/$name/check-prereqs.sh"
+install -m 0755 "$here/uninstall-user.sh" "$pkg/$name/uninstall-user.sh"
 cp "$here/INSTALL.txt" "$pkg/$name/INSTALL.txt"
-for g in linux-server-install.pdf linux-server-quick-install.pdf linux-user-install.pdf; do
+for g in linux-server-install.pdf linux-server-quick-install.pdf linux-user-install.pdf linux-offline-beginner-guide.pdf; do
   [ -f "$repo/docs/$g" ] && cp "$repo/docs/$g" "$pkg/$name/"
 done
-(cd "$pkg/$name" && sha256sum install.sh install-user.sh check-server.sh payload/SHA256SUMS > PACKAGE.SHA256SUMS)
+(cd "$pkg/$name" && sha256sum install.sh install-user.sh uninstall-user.sh check-server.sh check-prereqs.sh payload/SHA256SUMS > PACKAGE.SHA256SUMS)
 tarball="$out/$name.tar.gz"
 tar -C "$pkg" -cf - "$name" | gzip -6 > "$tarball"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
