@@ -118,6 +118,14 @@ else
     | sed 's/.*"\(https[^"]*\)"/\1/' | sort -V | tail -1 || true)"
   ff="$downloads/ffmpeg.tar.xz"
   if [ -z "$ff_src" ] || ! curl -fsSL --retry 4 -o "$ff" "$ff_src"; then
+    # The GitHub API may be unreachable (rate limit, proxy): try the release branches by name.
+    ff_src=""
+    for v in 8.1 8.0 7.1; do
+      u="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n$v-latest-linux64-gpl-$v.tar.xz"
+      if curl -fsSL --retry 2 -o "$ff" "$u"; then ff_src="$u"; break; fi
+    done
+  fi
+  if [ -z "$ff_src" ]; then
     echo "  BtbN build not available; using $FFMPEG_FALLBACK_URL"
     ff_src="$FFMPEG_FALLBACK_URL"
     curl -fsSL --retry 4 -o "$ff" "$ff_src"
