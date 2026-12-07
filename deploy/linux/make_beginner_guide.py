@@ -72,6 +72,8 @@ def story():
                  "must fix it (you or the administrator). Changes nothing.", "Yes"],
                 ["install-user.sh", "The <b>installer</b>: installs and starts Lucida in your home folder, "
                  "without root. Also inside the package.", "Yes"],
+                ["uninstall-user.sh", "The <b>uninstaller</b>: removes Lucida again, keeping your cases unless "
+                 "you ask otherwise (last page).", "Only to remove"],
                 ["linux-offline-beginner-guide.pdf", "This guide.", "Read it on your PC"]],
                [46 * mm, 98 * mm, 28 * mm], mono=(0,))
     s += [box("Keep all of these files <b>together in one folder</b>, on your PC and later on the server. The "
@@ -135,14 +137,15 @@ def story():
     s += step(3, "Copy the files to the server (10 to 20 minutes)")
     s += [P("From the folder with the files on your PC. The asterisk copies the package and its .sha256 (and "
             "the pieces, if you have them) in one go:")]
-    s += [code("scp Lucida-* check-prereqs.sh install-user.sh <user>@<server>:lucida-setup/\n"
+    s += [code("scp Lucida-* *.sh <user>@<server>:lucida-setup/\n"
                "# for example:\n"
-               "scp Lucida-* check-prereqs.sh install-user.sh lior@10.20.30.40:lucida-setup/",
+               "scp Lucida-* *.sh lior@10.20.30.40:lucida-setup/",
                "On your PC (PowerShell or Terminal): one line")]
     s += [code(f"{B}         100% 2334MB  95.1MB/s   00:24\n"
                f"{B}.sha256  100%   99     0.1KB/s   00:00\n"
                "check-prereqs.sh   100%   23KB   1.1MB/s   00:00\n"
-               "install-user.sh    100%   37KB   1.6MB/s   00:00", "You should see (sizes and speeds differ)")]
+               "install-user.sh    100%   37KB   1.6MB/s   00:00\n"
+               "uninstall-user.sh  100%    3KB   0.2MB/s   00:00", "You should see (sizes and speeds differ)")]
     s += [box("Every line reaches <b>100%</b>. If you prefer clicking: <b>WinSCP</b> (Windows) or "
               "<b>Cyberduck</b> (Mac) connect with the same address, user and password; drag the files into "
               f"the {C('lucida-setup')} folder. Use <i>binary</i> transfer mode if asked.", "check")]
@@ -299,11 +302,30 @@ RESULT: models run on the GPU
                 ["lucida backup --output ~/backup.zip", "Back up all cases", "a file is written"],
                 ["bash check-prereqs.sh", "Run the check again, any time", "READY"],
                 ["bash install-user.sh", "Upgrade later with a newer package: settings and cases are kept", "Done"],
-                ["lucida uninstall", "Remove Lucida (keeps your cases)", ""]],
+                ["bash uninstall-user.sh", "Remove Lucida (keeps your cases); see below", "Lucida is uninstalled."]],
                [52 * mm, 74 * mm, 46 * mm], mono=(0,))
     s += [box("Lucida never connects to the internet: not while installing, not while running. It has no update "
               "checks, no usage reporting and no downloads. To upgrade, you copy a newer package the same way and "
               "run the installer again.", "note")]
+
+    s += [CondPageBreak(90 * mm), sub("Removing Lucida")]
+    s += [P("Back up your cases first if you may need them. Then, in the setup folder on the server:")]
+    s += [code("cd ~/lucida-setup\nbash uninstall-user.sh", "On the server: remove the programs, KEEP the cases")]
+    s += [code("""Removing Lucida: Lucida ... for Linux x86_64 (NVIDIA GPU through CUDA 12)
+Remove the Lucida programs from /home/lior/.local/opt/lucida? Your cases ... [y/N] y
+Removed the lucida user service
+Removed the command /home/lior/.local/bin/lucida
+Removed /home/lior/.local/opt/lucida
+Kept the case data in /home/lior/.local/share/lucida and the settings in ...
+
+Lucida is uninstalled.""", "You should see (type y and Enter at the question)")]
+    s += [P(f"Reinstalling later ({C('bash install-user.sh')}) finds the kept cases and settings again, with "
+            "the same certificate, so examiner PCs need nothing new.")]
+    s += [code("bash uninstall-user.sh --purge", "On the server: remove EVERYTHING, including all cases")]
+    s += [box(f"{C('--purge')} deletes all case data, evidence, audit logs and user accounts for good. It asks you "
+              f"to type {C('DELETE')} and then to confirm again. There is no undo.", "warn")]
+    s += [P(f"<i>No Lucida installation ... found</i>: it is already removed, or was installed elsewhere: add "
+            f"{C('--prefix')} with that folder.", small)]
 
     s += [CondPageBreak(70 * mm), sub("Done? Tick these off")]
     s += checklist("The check said READY (or READY WITH WARNINGS) and the report was sent to the administrator if "

@@ -9,6 +9,7 @@ In short (as your own account, in the folder with the package):
                                missing and who must fix it (you or the admin)
   bash install-user.sh         install, start and self-test Lucida in your
                                home folder (finds the package next to it)
+  bash uninstall-user.sh       remove it again (keeps case data unless --purge)
 
 Other guides in this folder: linux-server-quick-install.pdf (short: a server whose
 operating system is already installed), linux-server-install.pdf (every step
