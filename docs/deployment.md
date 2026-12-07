@@ -22,7 +22,7 @@ users" in the first dialog to install under Program Files for everyone on the ma
 Get the installer from the **Windows installer** workflow in GitHub Actions (artifact
 `Lucida-Windows-Setup`, with its `.sha256`), or from a release when a `v*` tag is
 pushed. Carry the `.exe` to the offline machine, check its SHA-256 if your lab requires it
-(`certutil -hashfile Lucida-0.4.4-Setup.exe SHA256`), and run it. The wizard opens with a
+(`certutil -hashfile Lucida-0.4.5-Setup.exe SHA256`), and run it. The wizard opens with a
 welcome page, the licence agreement and a list of what is included, then a **system check**.
 It reads the installed memory, the graphics card and the NVIDIA driver version. Lucida is sized for
 an NVIDIA RTX A4000 (16 GB) with 48 to 128 GB of RAM. The page warns, without stopping the install,
@@ -95,7 +95,7 @@ adapter number, if the NVIDIA card is not picked on its own). Running a newer in
 these settings and the case data. Silent installation for managed rollouts:
 
 ```
-Lucida-0.4.4-Setup.exe /VERYSILENT /ALLUSERS /DIR="C:\Program Files\Lucida" /DATADIR="D:\Cases" /PORT=8000
+Lucida-0.4.5-Setup.exe /VERYSILENT /ALLUSERS /DIR="C:\Program Files\Lucida" /DATADIR="D:\Cases" /PORT=8000
 ```
 
 Add `/TASKS="startmenu,desktopicon"` to choose shortcuts (and `labnetwork` for the lab-network
@@ -160,12 +160,29 @@ blocked, upgrades in place, and uninstalls with and without `--purge`
 ### Without root (install-user.sh)
 
 `deploy/linux/install-user.sh` installs Lucida entirely under an ordinary account, with no sudo
-and no change outside the home folder. Run with no options it does the whole install: it downloads
-the source (with the AI models), a private Python 3.12 through uv, every library, ONNX Runtime
-for CUDA 12 with the NVIDIA CUDA 12 and cuDNN 9 libraries, a static FFmpeg and a temporary Node.js
-for the web interface, then configures and starts Lucida and runs the self-test. With
-`--package Lucida-<version>-linux-x86_64.tar.gz` (or run from inside the unpacked package) it
-installs the offline package instead and downloads nothing.
+and no change outside the home folder. **It is offline by default and never opens a network
+connection unless `--online` is given.** Run with no options it installs the offline package:
+the unpacked package it sits in, or `Lucida-<version>-linux-x86_64.tar.gz` (or its `.part00`,
+`.part01`, ... pieces, which it joins) in its own folder or the current folder; `--package FILE`
+names one explicitly. Every file is checked against the package's SHA-256 lists. With `--online`
+(a computer with internet) it can instead build from source: a private Python 3.12 through uv,
+every library, ONNX Runtime for CUDA 12 with the NVIDIA CUDA 12 and cuDNN 9 libraries, a static
+FFmpeg and a temporary Node.js for the web interface.
+
+`deploy/linux/check-prereqs.sh` (also in the package) checks a server before the installation,
+as an ordinary user and without any network connection: operating system and glibc, folders and
+noexec mounts, disk, memory, processor instructions, limits, the commands the installer uses, the
+NVIDIA driver, CUDA 12 support, `libcuda.so.1` and access to `/dev/nvidia*`, the user service
+manager and lingering, the port and firewall, name lookup speed, and the package itself (its
+`.sha256` and the archive). Each FAIL or WARN line says whether you or an administrator fixes it,
+and the whole result is saved to `lucida-prereq-report-<server>-<date>.txt`. For someone new to
+Linux, `docs/linux-offline-beginner-guide.pdf` (`deploy/linux/make_beginner_guide.py`) walks
+through copying the files, the check and the installation, with the output to expect at each step.
+
+Lucida itself makes no outside connection when it runs: the AI models ship inside the package, the
+web interface and its fonts are served by Lucida, C2PA validation runs with remote-manifest and
+OCSP fetching off, and there is no update check or telemetry. CI installs the package and runs the
+self-test inside a network namespace that has only the loopback interface.
 
 | | Without root | As root (`install.sh`) |
 |---|---|---|
@@ -322,7 +339,7 @@ processor, memory and graphics card.
 ## Container
 
 ```bash
-docker build -t lucida:0.4.4 .
+docker build -t lucida:0.4.5 .
 docker compose up            # http://127.0.0.1:8000
 docker compose --profile agents up   # also the authenticate MCP server on the internal network
 ```
@@ -334,7 +351,7 @@ creates a missing bind-mounted folder owned by root), then runs Lucida as that u
 Without Compose:
 
 ```bash
-docker run -p 127.0.0.1:8000:8000 -v "$PWD/data:/data" lucida:0.4.4
+docker run -p 127.0.0.1:8000:8000 -v "$PWD/data:/data" lucida:0.4.5
 ```
 
 Lucida joins a plain network so its port can reach your browser (Docker does not

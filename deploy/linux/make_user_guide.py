@@ -66,7 +66,7 @@ def story():
                 ["Disk", "About 5 GB for the programs in your home folder, plus up to 10 GB more while it builds; "
                  "case data needs its own room (hundreds of GB for video)"],
                 ["Internet", "For the full install: github.com, pypi.org, files.pythonhosted.org, nodejs.org "
-                 "(through your proxy is fine). Without internet: use the offline package (step 3, option B)"],
+                 "(through your proxy is fine), with --online. Without internet: the offline package (step 3, option B; the installer is offline by default and never connects without --online)"],
                 ["Time", "15 to 30 minutes, most of it downloading (about 4 GB)"],
                 ["Examiner PCs", "Google Chrome; administrator rights once, to trust the server's certificate"]],
                [36 * mm, 136 * mm])
@@ -126,8 +126,8 @@ def story():
 
     # 3 ---------------------------------------------------------------------------------------
     s += step(3, "Run it")
-    s += [sub("Option A: full install over the internet")]
-    s += [code("cd ~\nbash install-user.sh")]
+    s += [sub("Option A: a server WITH internet (builds everything; add --online)")]
+    s += [code("cd ~\nbash install-user.sh --online")]
     s += [P("It checks the server, then, all as you and all inside your home folder:")]
     s += bullets(
         f"downloads the Lucida source, including the AI models (each pinned by SHA-256);",
@@ -263,8 +263,8 @@ RESULT: models run on the GPU
                  f"uses it: run again with {C('--port 9443')}."],
                 ["<i>free disk for programs</i> too small, or a disk quota", f"Use {C('--prefix')} and "
                  f"{C('--data')} on a disk with room that you can write to."],
-                ["Downloads fail", "The server has no internet, or a proxy blocks one of the sites on page 1: "
-                 f"set {C('https_proxy')}, or use the offline package (step 3, option B)."],
+                ["<i>no offline package found</i>", "Put the package (.tar.gz, or all its .part pieces) in the same "
+                 "folder as install-user.sh, or name it with --package FILE (step 3, option B)."],
                 ["Lucida does not start", f"{C('lucida log')} (or {C('journalctl --user -u lucida -n 80')}) says why."]],
                [52 * mm, 120 * mm])
 

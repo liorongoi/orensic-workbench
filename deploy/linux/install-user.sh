@@ -2,18 +2,22 @@
 # Install, upgrade or repair Lucida on Linux WITHOUT root: everything goes in your own home folder
 # and Lucida runs under your own account. No sudo, no system packages, no system files changed.
 #
-#   ./install-user.sh                    full install: fetch everything, build, configure, start
-#   ./install-user.sh --package FILE     install from the offline package (Lucida-*-linux-x86_64.tar.gz,
-#                                        a folder it was unpacked to, or its https:// address)
+#   ./install-user.sh                    install from the offline package next to this script
+#   ./install-user.sh --package FILE     install from this offline package (Lucida-*-linux-x86_64.tar.gz,
+#                                        its .part files, or a folder it was unpacked to)
 #   ./install-user.sh --local-only       serve only this computer (http://127.0.0.1), not the network
 #   ./install-user.sh --help             every option
 #
+# OFFLINE BY DEFAULT: this script never opens a network connection unless you pass --online.
 # Where it gets Lucida, in this order:
-#   1. --package, or the offline package this script sits in (next to a payload/ folder): no internet
-#   2. the Lucida source this script sits in (a git checkout), or the source of --ref downloaded from
-#      GitHub; then it fetches, as your user, a private Python 3.12 (uv), every Python library,
-#      ONNX Runtime for CUDA 12 with the NVIDIA CUDA and cuDNN libraries (no CUDA toolkit needed),
-#      a static FFmpeg, and Node.js to build the web interface. The AI models come with the source.
+#   1. --package; or the package this script sits in (next to a payload/ folder); or a
+#      Lucida-*-linux-x86_64.tar.gz (or its .part00, .part01, ... pieces) in the same folder as
+#      this script or in the current folder. Everything is inside: Python, every library, the
+#      CUDA and cuDNN libraries, FFmpeg, the AI models and the web interface. No internet.
+#   2. only with --online: the Lucida source this script sits in (a git checkout), or the source of
+#      --ref downloaded from GitHub; then it fetches a private Python 3.12 (uv), every Python
+#      library, ONNX Runtime for CUDA 12 with the CUDA and cuDNN libraries, a static FFmpeg, and
+#      Node.js to build the web interface.
 #
 # Defaults: programs in ~/.local/opt/lucida, settings in ~/.config/lucida/workbench.ini, case data
 # in ~/.local/share/lucida, command ~/.local/bin/lucida, HTTPS on port 8443 for browsers on the
@@ -51,6 +55,7 @@ NETWORK=lab
 AUTH=accounts
 HOSTS=""
 PACKAGE=""
+ONLINE=0
 REF=""
 SOURCE=""
 GPU=1
@@ -61,12 +66,13 @@ ASSUME_YES=0
 KEEP_CACHE=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/lucida-install"
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; cat <<USAGE
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; cat <<USAGE
 
 Options:
-  --package FILE|DIR|URL  install the offline package instead of fetching and building
-  --source DIR        build from this Lucida source folder
-  --ref REF           the branch or tag to download from GitHub (default $DEFAULT_REF)
+  --package FILE|DIR  the offline package (default: the one next to this script)
+  --online            allow internet downloads (building from source, or --package https://...)
+  --source DIR        build from this Lucida source folder (needs --online for the downloads)
+  --ref REF           with --online: the branch or tag to download from GitHub (default $DEFAULT_REF)
   --prefix DIR        programs folder (default ~/.local/opt/lucida)
   --data DIR          case data folder (default ~/.local/share/lucida); kept on upgrade and uninstall
   --import DIR        folder batch jobs and agents may read from (default <data>/import)
@@ -87,6 +93,7 @@ USAGE
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PACKAGE="$2"; shift 2 ;;
+    --online) ONLINE=1; shift ;;
     --source) SOURCE="$2"; shift 2 ;;
     --ref) REF="$2"; shift 2 ;;
     --prefix) APP="$2"; shift 2 ;;
@@ -134,6 +141,7 @@ done
 case "$DATA/" in "$APP/"*) die "the case data folder must not be inside the programs folder (an upgrade replaces the programs folder)" ;; esac
 for t in tar gzip sha256sum awk sed; do command -v $t >/dev/null || die "the command $t is missing; it is part of every standard Linux, ask an administrator to add it"; done
 fetch() {  # fetch URL FILE
+  [ $ONLINE = 1 ] || die "internal: a download was attempted without --online"
   if command -v curl >/dev/null; then curl -fL --retry 4 --connect-timeout 20 -sS -o "$2" "$1"
   elif command -v wget >/dev/null; then wget -q --tries=4 -O "$2" "$1"
   else die "neither curl nor wget is installed, so nothing can be downloaded; use --package with the offline package instead"; fi
@@ -149,10 +157,28 @@ trap cleanup EXIT
 # ---------------------------------------------------------------------------------------------
 MODE=""
 PKG=""
+FROM_TARBALL=0
+# No --package: look for the offline package beside this script, then in the current folder.
+if [ -z "$PACKAGE" ] && [ -z "$SOURCE" ] && [ -z "$REF" ] && [ ! -d "$HERE/payload" ]; then
+  for d in "$HERE" "$PWD"; do
+    found="$(ls -1 "$d"/Lucida-*-linux-x86_64.tar.gz "$d"/Lucida-*-linux-x86_64.tar.gz.part00 2>/dev/null \
+      | sed 's/\.part00$//' | sort -uV | tail -1 || true)"
+    if [ -n "$found" ]; then PACKAGE="$found"; break; fi
+  done
+fi
+# A package larger than 2 GB may come in pieces (.part00, .part01, ...): join them first.
+if [ -n "$PACKAGE" ] && [ ! -e "$PACKAGE" ] && [ -f "$PACKAGE.part00" ]; then
+  say "Joining the package pieces"
+  cat "$PACKAGE".part[0-9][0-9] > "$WORK/$(basename "$PACKAGE")" || die "could not join $PACKAGE.part* (is the disk full?)"
+  [ -f "$PACKAGE.sha256" ] && cp "$PACKAGE.sha256" "$WORK/"
+  ok "joined $(ls "$PACKAGE".part[0-9][0-9] | wc -l) pieces"
+  PACKAGE="$WORK/$(basename "$PACKAGE")"
+fi
 if [ -n "$PACKAGE" ]; then
   MODE=package
   case "$PACKAGE" in
     http://*|https://*)
+      [ $ONLINE = 1 ] || die "--package $PACKAGE is an internet address; this server is offline. Copy the package file here and use --package FILE (or add --online if this computer has internet)"
       say "Downloading the package"
       fetch "$PACKAGE" "$WORK/package.tar.gz" || die "could not download $PACKAGE"
       if fetch "$PACKAGE.sha256" "$WORK/package.sha256" 2>/dev/null; then
@@ -173,7 +199,8 @@ if [ -n "$PACKAGE" ]; then
       ok "$(basename "$PACKAGE") matches its .sha256"
     fi
     say "Unpacking the package"
-    tar -C "$WORK" -xzf "$PACKAGE" || die "could not unpack $PACKAGE"
+    tar -C "$WORK" -xzf "$PACKAGE" || die "could not unpack $PACKAGE (is the disk full? it needs about 8 GB in $CACHE)"
+    FROM_TARBALL=1
     PKG="$(find "$WORK" -mindepth 1 -maxdepth 2 -type d -name payload -printf '%h\n' | head -1)"
   else
     die "--package: $PACKAGE not found"
@@ -182,6 +209,11 @@ if [ -n "$PACKAGE" ]; then
 elif [ -z "$SOURCE" ] && [ -z "$REF" ] && [ -d "$HERE/payload" ]; then
   MODE=package; PKG="$HERE"
 else
+  if [ $ONLINE = 0 ]; then
+    die "no offline package found. Put Lucida-<version>-linux-x86_64.tar.gz (or its .part00, .part01, ... pieces)
+in the same folder as this script ($HERE), or name it with --package FILE.
+(To build from source on a computer WITH internet, add --online.)"
+  fi
   MODE=source
   if [ -z "$SOURCE" ] && [ -z "$REF" ] && [ -f "$HERE/../../backend/pyproject.toml" ]; then
     SOURCE="$(cd "$HERE/../.." && pwd)"
@@ -410,6 +442,7 @@ PY
   cp "$SOURCE/deploy/windows/launcher/workbench_launcher.py" "$STAGE/launcher/"
   install -m 0755 "$SOURCE/deploy/linux/lucida" "$STAGE/bin/lucida"
   install -m 0755 "$SOURCE/deploy/linux/check-server.sh" "$STAGE/bin/check-server.sh"
+  install -m 0755 "$SOURCE/deploy/linux/check-prereqs.sh" "$STAGE/bin/check-prereqs.sh"
   install -m 0755 "$SOURCE/deploy/linux/uninstall-user.sh" "$STAGE/uninstall-user.sh"
   cp "$SOURCE/deploy/linux/lucida-user.service" "$STAGE/systemd/lucida-user.service"
   cp "$SOURCE/README.md" "$STAGE/docs/" && cp -r "$SOURCE/docs/." "$STAGE/docs/"
@@ -474,7 +507,7 @@ fi
 mkdir -p "$(dirname "$APP")"
 new="$APP.new.$$"
 rm -rf "$new"
-if [ $MODE = source ]; then mv "$STAGE" "$new"; else cp -a "$STAGE/." "$new/" 2>/dev/null || { mkdir -p "$new" && cp -a "$STAGE/." "$new/"; }; fi
+if [ $MODE = source ] || [ $FROM_TARBALL = 1 ]; then mv "$STAGE" "$new"; else cp -a "$STAGE/." "$new/" 2>/dev/null || { mkdir -p "$new" && cp -a "$STAGE/." "$new/"; }; fi
 # Clear the old runtime, so no file from an older version is left behind.
 rm -rf "$APP"
 mv "$new" "$APP"
@@ -627,7 +660,7 @@ if [ "$NETWORK" = lab ] && [ -f "$DATA/tls/workbench-ca.crt" ]; then
   fp="$("$APP/bin/lucida" ca 2>/dev/null | sed -n 's/^SHA-256 fingerprint: *//p')"
   echo "  Open Lucida in Chrome on an examiner PC at:"
   for a in $(hostname -I 2>/dev/null); do case "$a" in *:*) ;; *) echo "      https://$a:$PORT" ;; esac; done
-  echo "      https://$(hostname -f 2>/dev/null || hostname):$PORT"
+  echo "      https://$(timeout 3 hostname -f 2>/dev/null || hostname):$PORT"
   echo
   echo "  First install the certificate authority on each examiner PC (once):"
   echo "      $DATA/tls/workbench-ca.crt"

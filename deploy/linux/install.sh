@@ -261,7 +261,7 @@ if [ "$NETWORK" = lab ]; then
   fi
   echo "  Open Lucida in Chrome on an examiner PC at:"
   for a in $(hostname -I 2>/dev/null); do case "$a" in *:*) ;; *) echo "      https://$a:$PORT" ;; esac; done
-  echo "      https://$(hostname -f 2>/dev/null || hostname):$PORT"
+  echo "      https://$(timeout 3 hostname -f 2>/dev/null || hostname):$PORT"
   echo
   echo "  First install the certificate authority on each examiner PC (once):"
   echo "      $ca${copy:+  (copy: $copy)}"

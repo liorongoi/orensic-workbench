@@ -16,6 +16,26 @@ data="$HOME/.local/share/lucida"; conf="$HOME/.config/lucida/workbench.ini"; ca=
 tar -C "$work" -xzf "$tarball"
 pkg="$(echo "$work"/Lucida-*-linux-x86_64)"
 
+step "Prerequisites check (no root, no network)"
+"$pkg/check-prereqs.sh" --quick --report "$work/prereq-report.txt" || true
+grep -q '^== Summary' "$work/prereq-report.txt" || fail "check-prereqs.sh wrote no report"
+
+# The server this is for has no internet at all: install and self-test inside a network namespace
+# with only the loopback interface (the runner's sudo creates it; everything else runs as this user).
+if command -v unshare >/dev/null && sudo -n true 2>/dev/null; then
+  step "Install and self-test with NO network (only loopback), then remove"
+  nonet() { sudo -n unshare -n -- sh -c 'ip link set lo up 2>/dev/null || true; u="$1"; shift; exec sudo -n -u "$u" -- "$@"' \
+    sh "$(id -un)" env HOME="$HOME" PATH="$PATH" "$@"; }
+  if nonet python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)" 2>/dev/null; then
+    fail "the namespace still reaches the internet"
+  fi
+  nonet "$pkg/install-user.sh" --yes --service none --skip-selftest || fail "offline install"
+  nonet "$HOME/.local/bin/lucida" selftest || fail "offline self-test"
+  "$HOME/.local/bin/lucida" uninstall --purge --yes
+else
+  echo "(no unshare or passwordless sudo here: the no-network install step is skipped)"
+fi
+
 step "Install without root"
 "$pkg/install-user.sh" --yes "$@"
 lucida status || fail "not running"

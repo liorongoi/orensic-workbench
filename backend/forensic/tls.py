@@ -28,19 +28,40 @@ SERVER_DAYS = 825  # the longest validity browsers accept for a server certifica
 def machine_names() -> tuple[list[str], list[str]]:
     """Host names and IP addresses this computer is reached by: (names, addresses)."""
     names = {"localhost"}
-    for n in (socket.gethostname(), socket.getfqdn()):
+    host = socket.gethostname()
+    for n in (host, _bounded(socket.getfqdn, host, default="")):
         if n:
             names.add(n.lower())
     addrs = {"127.0.0.1", "::1"}
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None):
-            addrs.add(info[4][0].split("%")[0])
-    except OSError:
-        pass
+    for info in _bounded(socket.getaddrinfo, host, None, default=[]) or []:
+        addrs.add(info[4][0].split("%")[0])
     # On Linux the host name usually resolves only to 127.0.1.1 (Debian and Ubuntu put that in
     # /etc/hosts), so the addresses examiners actually type come from the network interfaces.
     addrs.update(interface_addresses())
     return sorted(names), sorted(addrs)
+
+
+def _bounded(fn, *args, default, timeout: float = 3.0):
+    """Run a name lookup with a time limit.
+
+    On a server with no internet the configured DNS server may be unreachable, and a lookup then
+    waits for the resolver's full timeout (often 10-30 seconds). The host name and the interface
+    addresses are enough for the certificate, so a slow lookup is abandoned.
+    """
+    import threading
+
+    box: list = []
+
+    def run():
+        try:
+            box.append(fn(*args))
+        except OSError:
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return box[0] if box else default
 
 
 def interface_addresses() -> set[str]:
